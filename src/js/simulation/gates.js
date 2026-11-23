@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { droneState } from '../core/state.js';
+import { DRONE_COLLISION_RADIUS } from './collision.js';
 import { flashGate } from '../scene/gate-fx.js';
 
 const _normal = new THREE.Vector3();
@@ -35,8 +36,11 @@ export function checkGateCrossings(prevPos, pos, world) {
         _inverseQuat.copy(gate.quaternion).invert();
         _intersection.sub(gate.position).applyQuaternion(_inverseQuat);
 
+        // The pass window ends exactly where the collision sphere meets the
+        // frame (tube + drone radius), so there is no dead zone: a crossing
+        // either credits the gate or hits the frame.
         const radial = Math.hypot(_intersection.x, _intersection.y);
-        if (radial >= gate.radius - gate.tube - 0.2) continue;
+        if (radial >= gate.radius - gate.tube - DRONE_COLLISION_RADIUS) continue;
 
         gate.passed = true;
         flashGate(gate);

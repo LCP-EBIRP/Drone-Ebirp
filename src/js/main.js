@@ -84,6 +84,19 @@ function init() {
     drone.group.add(noseIndicator);
     initTrail(scene);
 
+    // Bounding-box corners relative to the drone origin drive the oriented
+    // crash support: a tumbling wreck rests on its lowest body part instead of
+    // sinking into the terrain.
+    const bodyBox = new THREE.Box3().setFromObject(drone.group);
+    droneState.crashCorners = [];
+    for (const x of [bodyBox.min.x, bodyBox.max.x]) {
+        for (const y of [bodyBox.min.y, bodyBox.max.y]) {
+            for (const z of [bodyBox.min.z, bodyBox.max.z]) {
+                droneState.crashCorners.push(new THREE.Vector3(x, y, z));
+            }
+        }
+    }
+
     world = {
         scene,
         camera,

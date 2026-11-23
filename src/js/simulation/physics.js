@@ -50,6 +50,43 @@ const _upAxis = new THREE.Vector3(0, 1, 0);
 const _motorMix = [0, 0, 0, 0];
 const _tumbleAxis = new THREE.Vector3();
 const _tumbleDelta = new THREE.Quaternion();
+const _supportCorner = new THREE.Vector3();
+const _bodyUp = new THREE.Vector3();
+const _crashEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _flatTarget = new THREE.Quaternion();
+
+const CRASH_RIGHTING_RATE = 4;       // 1/s
+const CRASH_RIGHTING_SPIN_DAMP = 2.5; // 1/s
+
+// Oriented ground support: the wreck rests on whichever part of the bounding
+// box is lowest in the current attitude (8 corners), so a tumbling drone can
+// never sink into the terrain. Falls back to the flat clamp constant.
+function crashSupportHeight() {
+    const corners = droneState.crashCorners;
+    if (!corners) return CRASH_GROUND_HEIGHT;
+
+    let lowest = Infinity;
+    for (let i = 0; i < corners.length; i++) {
+        _supportCorner.copy(corners[i]).applyQuaternion(droneState.quaternion);
+        if (_supportCorner.y < lowest) lowest = _supportCorner.y;
+    }
+    return -lowest;
+}
+
+// A real drone settles flat: the heavy centre pulls it to belly-down or
+// back-down, never onto its side. While grounded, slerp the attitude towards
+// the nearest flat pose, keeping the yaw the tumble left behind.
+function rightTowardsFlatPose(dt) {
+    _bodyUp.set(0, 1, 0).applyQuaternion(droneState.quaternion);
+
+    _crashEuler.setFromQuaternion(droneState.quaternion);
+    const yaw = _crashEuler.y;
+    _crashEuler.set(_bodyUp.y >= 0 ? 0 : Math.PI, yaw, 0);
+    _flatTarget.setFromEuler(_crashEuler);
+
+    droneState.quaternion.slerp(_flatTarget, 1 - Math.exp(-CRASH_RIGHTING_RATE * dt));
+    droneState.angularVel.multiplyScalar(Math.exp(-CRASH_RIGHTING_SPIN_DAMP * dt));
+}
 
 function wrapAngle(angle) {
     if (angle > Math.PI) return angle - Math.PI * 2;
@@ -243,15 +280,19 @@ function stepCrashed(dt, world) {
         droneState.quaternion.premultiply(_tumbleDelta).normalize();
     }
 
-    // Ground bounce, friction and eventual rest
-    if (droneState.pos.y < CRASH_GROUND_HEIGHT) {
-        droneState.pos.y = CRASH_GROUND_HEIGHT;
+    // Ground bounce, oriented support, friction and eventual rest
+    const supportHeight = crashSupportHeight();
+    if (droneState.pos.y < supportHeight) {
+        droneState.pos.y = supportHeight;
 
         if (droneState.vel.y < -CRASH_BOUNCE_THRESHOLD) {
             droneState.vel.y = -droneState.vel.y * CRASH_BOUNCE;
         } else {
             droneState.vel.y = 0;
         }
+
+        // Grounded: the wreck settles towards the nearest flat pose.
+        rightTowardsFlatPose(dt);
 
         const friction = Math.exp(-CRASH_GROUND_FRICTION * dt);
         droneState.vel.x *= friction;

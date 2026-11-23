@@ -31,6 +31,10 @@ export const droneState = {
     // Visual rotor speeds (signed); integrated at render rate for smooth props
     rotorSpeeds: [0, 0, 0, 0],
 
+    // Bounding-box corners (relative to the drone origin) used by the oriented
+    // crash support; filled in once by main.js after the model is built.
+    crashCorners: null,
+
     // Flight status / crash state
     flight: {
         status: 'flying', // 'flying' | 'crashed'
