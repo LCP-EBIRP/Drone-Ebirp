@@ -109,24 +109,48 @@ export function createQuadcopter() {
     tailLight.position.set(0, 0.06, -0.425);
     droneGroup.add(tailLight);
 
-    // --- Landing skids (bent carbon tubes) ---
+    // --- Landing skids (angled outward at the bottom) ---
+    const splayAngle = THREE.MathUtils.degToRad(-15); // positive = bottom flares outward on +X, inward on -X
+
     [-0.26, 0.26].forEach((sideX) => {
+        const skidGroup = new THREE.Group();
+
+        // Pivot near the top attachment point so the strut stays anchored to the body
+        const pivotY = -0.05;
+        skidGroup.position.set(sideX, pivotY, 0);
+
+        // For left (-X) and right (+X) sides, mirror the roll angle so both flare outward
+        const sign = Math.sign(sideX);
+        skidGroup.rotation.z = -sign * splayAngle;
+
+        // Build curve relative to skidGroup's local origin (0, pivotY, 0)
         const railCurve = new THREE.CatmullRomCurve3([
-            new THREE.Vector3(sideX, -0.1, 0.36),
-            new THREE.Vector3(sideX * 1.05, -0.25, 0.12),
-            new THREE.Vector3(sideX * 1.05, -0.25, -0.12),
-            new THREE.Vector3(sideX, -0.1, -0.36),
+            new THREE.Vector3(0, -0.05, 0.46),
+            new THREE.Vector3(sign * 0.013, -0.20, 0.28),
+            new THREE.Vector3(sign * 0.013, -0.20, 0.22),
+            new THREE.Vector3(sign * 0.013, -0.20, -0.22),
+            new THREE.Vector3(sign * 0.013, -0.20, -0.28),
+            new THREE.Vector3(0, -0.05, -0.46),
         ]);
-        const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 24, 0.022, 10, false), darkMetalMat);
+
+        const rail = new THREE.Mesh(
+            new THREE.TubeGeometry(railCurve, 24, 0.022, 10, false),
+            darkMetalMat
+        );
         rail.castShadow = true;
-        droneGroup.add(rail);
+        skidGroup.add(rail);
 
         [-0.12, 0.12].forEach((strutZ) => {
-            const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.2, 10), carbonMat);
-            strut.position.set(sideX * 1.03, -0.15, strutZ);
+            const strut = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.016, 0.018, 0.2, 10),
+                carbonMat
+            );
+            strut.position.set(sign * 0.008, -0.10, strutZ);
             strut.castShadow = true;
-            droneGroup.add(strut);
+            skidGroup.add(strut);
         });
+
+        droneGroup.add(skidGroup);
     });
 
     // --- Arms, motors & propellers ---
