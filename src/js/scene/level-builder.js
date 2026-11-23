@@ -527,7 +527,11 @@ export function buildLevel(def, scene, themeName = 'daylight') {
 
         const pad = new THREE.Mesh(new THREE.CircleGeometry(padRadius, 48), padMaterial);
         pad.rotation.x = -Math.PI / 2;
-        pad.position.set(padX, 0.07 * propScale, padZ);
+        // Pads sit nearly flush with the floor (~1 mm): high enough to read as
+        // painted markers, low enough that standing landing feet (dji) are
+        // never pierced and lying skid rails (classic/realistic) still read as
+        // resting on the pad.
+        pad.position.set(padX, 0.005 * propScale, padZ);
         pad.receiveShadow = true;
         root.add(pad);
 
@@ -549,7 +553,7 @@ export function buildLevel(def, scene, themeName = 'daylight') {
             ringMaterial
         );
         padRing.rotation.x = -Math.PI / 2;
-        padRing.position.set(padX, 0.09 * propScale, padZ);
+        padRing.position.set(padX, 0.03 * propScale, padZ);
         padRing.receiveShadow = true;
         root.add(padRing);
     }

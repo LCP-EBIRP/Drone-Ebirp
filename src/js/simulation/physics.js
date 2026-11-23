@@ -27,7 +27,9 @@ const CEILING_LIMIT = 150;
 const CRASH_GRAVITY = 9.81;                  // m/s^2
 const CRASH_DRAG = 0.35;                     // 1/s
 const CRASH_ANGULAR_DRAG = 0.6;              // 1/s
-const CRASH_GROUND_HEIGHT = 0.06;
+// Resting wreck sits just above the landed altitude so it reads as grounded
+// for every model (whose ground-contact offset varies).
+const CRASH_GROUND_HEIGHT = GROUND_HEIGHT + 0.015;
 const CRASH_BOUNCE_THRESHOLD = 1.2;          // m/s
 const CRASH_BOUNCE = 0.22;
 const CRASH_GROUND_FRICTION = 5.5;           // 1/s

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { GROUND_HEIGHT } from '../simulation/constants.js';
 
 const SHADOW_MAP_DESKTOP = 2048;
 const SHADOW_MAP_MOBILE = 1024;
@@ -123,7 +124,7 @@ export function createAtmosphere(scene, theme) {
         })
     );
     droneShadow.rotation.x = -Math.PI / 2;
-    droneShadow.position.set(0, 0.03, 0);
+    droneShadow.position.set(0, 0.02, 0);
     droneShadow.material.userData.baseOpacity = theme.droneShadowOpacity ?? 0.24;
     scene.add(droneShadow);
 
@@ -178,7 +179,7 @@ export function updateDroneShadow(atmosphere, renderPos) {
     const mesh = atmosphere.droneShadow;
     if (!mesh) return;
 
-    mesh.position.set(renderPos.x, 0.03, renderPos.z);
+    mesh.position.set(renderPos.x, 0.02, renderPos.z);
 
     // Sized for the true-scale Tello: honest shadow near the ground, growing
     // into a soft marker blob at altitude so the drone stays findable.
@@ -186,6 +187,10 @@ export function updateDroneShadow(atmosphere, renderPos) {
     const scale = Math.min(0.8, 0.12 + altitude * 0.025);
     mesh.scale.set(scale, scale, 1);
 
-    const opacity = Math.max(0.05, (atmosphere.droneShadow.material.userData.baseOpacity ?? 0.24) - altitude * 0.006);
-    mesh.material.opacity = opacity;
+    // Fade out near the ground: a landed drone (whose body spans a few cm
+    // above the floor on every model) must never be sliced by the flat
+    // shadow plane, and the real key-light shadow takes over down there.
+    const airFactor = Math.min(1, Math.max(0, (altitude - GROUND_HEIGHT) / 0.4));
+    const base = atmosphere.droneShadow.material.userData.baseOpacity ?? 0.24;
+    mesh.material.opacity = Math.max(0, (base - altitude * 0.006) * airFactor);
 }

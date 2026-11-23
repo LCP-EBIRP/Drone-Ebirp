@@ -25,6 +25,23 @@ const VELOCITY_LEAD = 0.035;  // Camera position look-ahead (seconds)
 const LOOK_LEAD = 0.03;        // Look-target look-ahead (seconds)
 const ORBIT_FOLLOW_LAMBDA = 4; // Orbit target follow response (1/s)
 
+// Responsive chase distance: the drone occupies a fixed share of the viewport
+// HEIGHT, so on short viewports (phones in landscape) the camera closes in to
+// keep the drone readable. Desktop viewports (720 px+) use the authored rig.
+const CHASE_DISTANCE_HEIGHT = 720;
+const MIN_DISTANCE_FACTOR = 0.6;
+let distanceFactor = 1;
+
+function refreshDistanceFactor() {
+    const height = window.innerHeight || CHASE_DISTANCE_HEIGHT;
+    distanceFactor = Math.min(1, Math.max(MIN_DISTANCE_FACTOR, height / CHASE_DISTANCE_HEIGHT));
+}
+
+if (typeof window !== 'undefined') {
+    refreshDistanceFactor();
+    window.addEventListener('resize', refreshDistanceFactor);
+}
+
 const _offset = new THREE.Vector3();
 const _targetPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
@@ -104,13 +121,13 @@ function updateChaseCamera(camera, dt) {
         : dampAngle(rigYaw, droneState.heading, YAW_LAMBDA, dt);
 
     _yawQuat.setFromAxisAngle(_upAxis, rigYaw);
-    _offset.copy(CAMERA_OFFSET).applyQuaternion(_yawQuat);
+    _offset.copy(CAMERA_OFFSET).multiplyScalar(distanceFactor).applyQuaternion(_yawQuat);
 
     _targetPos.copy(droneState.renderPos).add(_offset);
     _targetPos.x += droneState.vel.x * VELOCITY_LEAD;
     _targetPos.z += droneState.vel.z * VELOCITY_LEAD;
 
-    _targetLook.copy(droneState.renderPos).add(LOOK_OFFSET);
+    _targetLook.copy(droneState.renderPos).addScaledVector(LOOK_OFFSET, distanceFactor);
     _targetLook.x += droneState.vel.x * LOOK_LEAD;
     _targetLook.z += droneState.vel.z * LOOK_LEAD;
 
