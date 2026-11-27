@@ -717,3 +717,27 @@ Se o Python não carregar:
 - `input()` ainda não está disponível.
 - O Python exige um browser moderno com JSPI.
 - O simulador é local; não substitui a formação de segurança para voar um Tello real.
+
+## 21. Ligação ao drone real (AERO-LAB)
+
+Na aplicação desktop, o botão **Drone real** na barra do Python Lab liga o modo de envio de código a um drone DJI Tello físico. O código dos alunos não muda: a mesma API `djitellopy` funciona na simulação e no drone real.
+
+### Como funciona
+
+1. Ligue o computador ao Wi-Fi do drone (rede `192.168.10.x` do Tello).
+2. No Python Lab, clique em **Drone real** — a aplicação procura a rede do drone e mostra no rodapé o estado da ligação e a telemetria (bateria e altura).
+3. Execute o script. Cada execução em modo real começa com uma confirmação; após confirmar, os comandos são enviados ao drone por UDP (SDK do Tello).
+4. O botão **Stop** interrompe o script e aterra o drone se estiver a voar. Desligar o modo também aterra o drone.
+
+### Diferenças face à simulação
+
+- Cada movimento real resolve após a duração estimada (distância/velocidade + margem de segurança), igual ao comportamento da simulação; os mesmos scripts funcionam nos dois modos.
+- `get_height()` usa a telemetria do drone; `get_mission_pad_id()` devolve `-1` quando nenhum mission pad está visível.
+- O vídeo FPV não está disponível no modo real.
+- Recomenda-se executar o script primeiro na simulação e só depois no drone real.
+
+### Segurança
+
+- O drone real nunca levanta voo sem confirmação explícita em cada execução.
+- Mantenha a área livre e respeite a regulamentação local — o simulador não substitui a formação de voo real.
+- O modo de drone real só existe na aplicação desktop; no site o botão não aparece.

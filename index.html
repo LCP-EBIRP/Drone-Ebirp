@@ -421,6 +421,10 @@
         </div>
 
         <div class="python-lab-toolbar">
+            <button id="btn-drone-link" class="px-2.5 py-1.5 rounded-xl sub-card text-xs font-semibold hover:opacity-80 transition-all" aria-pressed="false" title="Real drone mode" data-i18n-title="python.droneLinkTitle" aria-label="Real drone mode" data-i18n-aria-label="python.droneLinkAria">
+                <i class="fa-solid fa-tower-broadcast mr-1"></i>
+                <span data-i18n="python.droneLink">Real drone</span>
+            </button>
             <button id="btn-run-python" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow flex items-center gap-1.5 transition-all opacity-50 cursor-not-allowed" disabled>
                 <i class="fa-solid fa-play"></i>
                 <span data-i18n="python.run">Run Script</span>
@@ -468,6 +472,7 @@
         <div id="python-console" class="python-console-body" aria-live="polite">Python loads locally on the first run. Manual flight remains available.</div>
 
         <div class="python-lab-footer">
+            <span id="drone-link-status" class="python-save-status" role="status" aria-live="polite"></span>
             <span id="python-save-status" class="python-save-status" role="status" aria-live="polite" data-state="local"></span>
             <span class="python-footer-sep" aria-hidden="true">·</span>
             <span data-i18n="python.footer">Ctrl+Enter runs the script</span>

@@ -23,6 +23,7 @@ import {
     updateTelloCommand,
 } from './commands.js';
 import { describePythonError } from './errors.js';
+import { confirmRealFlight, initDroneLinkUI, isDroneLinkActive, isRealFlightActive, runRealDroneCommand } from './drone-link.js';
 import { initMissionUI, refreshMissionUI, updateMission } from './mission.js';
 import { PYTHON_PRESETS } from './presets.js';
 
@@ -175,9 +176,29 @@ function failRuntime(message, { toast = false } = {}) {
 }
 
 function autoLandIfNeeded() {
+    if (controlState.mode !== 'python') return false;
+
+    if (isDroneLinkActive()) {
+        if (!isRealFlightActive()) return false;
+        autoLanding = true;
+        setRuntimeStatus('stopping');
+        appendConsole(t('python.consoleAutoLand'));
+        runRealDroneCommand('land')
+            .catch((error) => {
+                if (error?.code !== 'aborted') {
+                    appendConsole(error?.message || String(error), { error: true });
+                }
+            })
+            .finally(() => {
+                autoLanding = false;
+                setRuntimeStatus(controlState.pythonRuntimeReady ? 'ready' : 'idle');
+                refreshFlightStatus();
+            });
+        return true;
+    }
+
     if (
-        controlState.mode !== 'python'
-        || droneState.flight.status !== 'flying'
+        droneState.flight.status !== 'flying'
         || !isTelloFlightActive()
     ) {
         return false;
@@ -237,7 +258,8 @@ function handleWorkerMessage(message) {
         case 'telloCommand': {
             const sourceWorker = worker;
             if (!sourceWorker) return;
-            executeTelloCommand(message.method, message.args || [])
+            const runner = isDroneLinkActive() ? runRealDroneCommand : executeTelloCommand;
+            runner(message.method, message.args || [])
                 .then((value) => {
                     if (worker === sourceWorker) {
                         worker.postMessage({
@@ -360,6 +382,7 @@ export function initPythonUI() {
     setRunButtonState();
     loadPythonPreset('playground');
     initMissionUI(setPythonMission);
+    initDroneLinkUI();
 
     document.getElementById('btn-clear-python-console')
         ?.addEventListener('click', clearPythonConsole);
@@ -425,6 +448,18 @@ export async function startPythonAutopilot() {
         starting = false;
         setRunButtonState();
         return;
+    }
+
+    // Flying a physical drone always needs one explicit confirmation per run.
+    if (isDroneLinkActive()) {
+        const confirmed = await confirmRealFlight();
+        if (!confirmed) {
+            appendConsole(t('python.drone.consoleCancelled'));
+            starting = false;
+            setRunButtonState();
+            return;
+        }
+        appendConsole(t('python.drone.consoleArmed'));
     }
 
     controlState.pythonRunning = true;

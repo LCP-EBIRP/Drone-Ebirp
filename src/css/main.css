@@ -2503,3 +2503,13 @@ body.gamepad-connected #bottom-hud .gamepad-calibration + .fpv-dock-separator {
         display: none;
     }
 }
+
+/* Real-drone toggle active state (amber, mirrors the warning toast). */
+.drone-link-on {
+    background-color: #f59e0b;
+    color: #fff;
+}
+
+.drone-link-on:hover {
+    background-color: #d97706;
+}

@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TelloBackend } from './bridge/tello.js';
 
 const isDev = !app.isPackaged;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -144,12 +145,52 @@ function setupMenu() {
 app.whenReady().then(() => {
     protocol.handle(APP_SCHEME, (request) => serveFromDist(request.url));
     ipcMain.handle('aero:version', () => app.getVersion());
+    setupDroneIpc();
     setupMenu();
     createWindow();
 
     app.on('activate', () => {
         if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
+});
+
+// Real-drone link: the main process owns the UDP sockets; the renderer talks
+// through the sandboxed preload bridge.
+let droneBackend = null;
+
+function broadcastDroneState(state) {
+    for (const win of BrowserWindow.getAllWindows()) {
+        win.webContents.send('aero:drone:state', state);
+    }
+}
+
+function setupDroneIpc() {
+    ipcMain.handle('aero:drone:connect', () => {
+        if (!droneBackend) {
+            droneBackend = new TelloBackend();
+            droneBackend.onState(broadcastDroneState);
+        }
+        return droneBackend.connect();
+    });
+
+    ipcMain.handle('aero:drone:command', (_event, payload) => {
+        if (!droneBackend) {
+            return { ok: false, code: 'unconnected', flightActive: false };
+        }
+        const { method, args } = payload || {};
+        return droneBackend.send(method, Array.isArray(args) ? args : []);
+    });
+
+    ipcMain.handle('aero:drone:close', () => {
+        droneBackend?.close();
+        droneBackend = null;
+        return { ok: true };
+    });
+}
+
+app.on('will-quit', () => {
+    droneBackend?.close();
+    droneBackend = null;
 });
 
 app.on('window-all-closed', () => {

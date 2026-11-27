@@ -1,0 +1,187 @@
+// Real-drone link (desktop only): routes Python Lab commands to a physical
+// drone through the Electron main process instead of the simulation. The
+// simulator runtime (autopilot.js) picks this transport per command while the
+// mode is active; student code and the djitellopy shim stay untouched.
+
+import { showToast } from '../core/toast.js';
+import { t } from '../i18n/index.js';
+
+const ERROR_TOAST_KEYS = {
+    network: 'python.drone.error.network',
+    busy: 'python.drone.error.busy',
+    timeout: 'python.drone.error.timeout',
+    drone_error: 'python.drone.error.drone_error',
+    unconnected: 'python.drone.error.network',
+    unknown: 'python.drone.error.failed',
+    unavailable: 'python.drone.error.unavailable',
+};
+
+let droneButton = null;
+let statusElement = null;
+let active = false;
+let realFlightActive = false;
+let lastState = null;
+let unsubscribeState = null;
+
+export function isDroneLinkActive() {
+    return active;
+}
+
+export function isRealFlightActive() {
+    return realFlightActive;
+}
+
+function desktopDrone() {
+    return window.aeroDesktop?.drone || null;
+}
+
+function translateError(code) {
+    return t(ERROR_TOAST_KEYS[code] || 'python.drone.error.failed');
+}
+
+// Drop-in replacement for executeTelloCommand while the real-drone mode is
+// active. Errors surface as plain { code, message } objects — the autopilot
+// formats them into the worker reply exactly like simulator errors.
+export async function runRealDroneCommand(method, args = []) {
+    const drone = desktopDrone();
+    if (!drone) {
+        throw { code: 'unavailable', message: translateError('unavailable') };
+    }
+
+    let result;
+    try {
+        result = method === 'connect' ? await drone.connect() : await drone.send(method, args);
+    } catch (error) {
+        throw { code: 'drone_error', message: `${translateError('drone_error')} ${error?.message || ''}`.trim() };
+    }
+
+    if (!result?.ok) {
+        const code = result?.code || 'drone_error';
+        throw { code, message: translateError(code) };
+    }
+
+    if (typeof result.flightActive === 'boolean') {
+        realFlightActive = result.flightActive;
+        updateDroneLinkUI();
+    }
+    return result.value;
+}
+
+export function initDroneLinkUI() {
+    droneButton = document.getElementById('btn-drone-link');
+    statusElement = document.getElementById('drone-link-status');
+    if (!droneButton) return;
+
+    // The link depends on the desktop bridge; hide the toggle on the web build.
+    if (!desktopDrone()) {
+        droneButton.classList.add('hidden');
+        return;
+    }
+
+    droneButton.addEventListener('click', () => {
+        if (active) disableDroneLink();
+        else enableDroneLink();
+    });
+}
+
+async function enableDroneLink() {
+    const drone = desktopDrone();
+    if (!drone || active) return;
+
+    active = true;
+    realFlightActive = false;
+    updateDroneLinkUI('connecting');
+
+    const result = await drone.connect();
+    if (!result?.ok) {
+        active = false;
+        updateDroneLinkUI('off');
+        showToast(ERROR_TOAST_KEYS[result?.code] || 'python.drone.error.failed', 'warning');
+        return;
+    }
+
+    unsubscribeState = drone.onState((state) => {
+        lastState = state;
+        updateDroneLinkUI();
+    });
+    updateDroneLinkUI();
+    showToast('python.drone.status.connected', 'success');
+}
+
+async function disableDroneLink() {
+    const drone = desktopDrone();
+    active = false;
+
+    // Never leave the physical drone flying because the mode was turned off.
+    if (drone && realFlightActive) {
+        realFlightActive = false;
+        try {
+            await drone.send('land', []);
+        } catch {
+            // Out of reach; nothing else to do from here.
+        }
+    }
+
+    unsubscribeState?.();
+    unsubscribeState = null;
+    lastState = null;
+    drone?.close();
+    updateDroneLinkUI('off');
+    showToast('python.drone.consoleDisabled', 'info');
+}
+
+export function confirmRealFlight() {
+    return new Promise((resolve) => {
+        const overlay = document.createElement('div');
+        overlay.className = 'fixed inset-0 z-[60] flex items-center justify-center bg-black/50 pointer-events-auto';
+        overlay.innerHTML = `
+            <div class="glass-panel rounded-2xl p-5 max-w-sm mx-4" role="dialog" aria-modal="true" aria-label="${t('python.drone.confirmTitle')}">
+                <h3 class="text-sm font-bold mb-2">${t('python.drone.confirmTitle')}</h3>
+                <p class="text-xs theme-muted-text mb-4">${t('python.drone.confirmBody')}</p>
+                <div class="flex justify-end gap-2">
+                    <button data-drone-cancel class="sub-card rounded-xl px-3 py-1.5 text-xs font-semibold hover:opacity-80 transition-all">${t('python.drone.confirmCancel')}</button>
+                    <button data-drone-go class="rounded-xl px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow transition-all">${t('python.drone.confirmGo')}</button>
+                </div>
+            </div>`;
+
+        const cleanup = (confirmed) => {
+            overlay.remove();
+            resolve(confirmed);
+        };
+
+        overlay.querySelector('[data-drone-go]').addEventListener('click', () => cleanup(true));
+        overlay.querySelector('[data-drone-cancel]').addEventListener('click', () => cleanup(false));
+        overlay.addEventListener('click', (event) => {
+            if (event.target === overlay) cleanup(false);
+        });
+
+        document.body.appendChild(overlay);
+    });
+}
+
+function updateDroneLinkUI(phase) {
+    if (!droneButton) return;
+
+    droneButton.classList.toggle('drone-link-on', active);
+    droneButton.setAttribute('aria-pressed', String(active));
+
+    const resetButton = document.getElementById('btn-reset-drone');
+    if (resetButton) resetButton.disabled = active;
+
+    if (!statusElement) return;
+    if (!active) {
+        statusElement.textContent = '';
+        return;
+    }
+    if (phase === 'connecting') {
+        statusElement.textContent = t('python.drone.status.connecting');
+        return;
+    }
+
+    let text = t('python.drone.status.connected');
+    if (lastState && lastState.bat !== undefined) {
+        const heightCm = Math.round(lastState.tof ?? 0);
+        text += ` · ${t('python.drone.telemetry', { battery: lastState.bat, height: heightCm })}`;
+    }
+    statusElement.textContent = text;
+}
