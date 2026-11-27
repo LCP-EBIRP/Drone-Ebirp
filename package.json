@@ -1,40 +1,50 @@
 {
-  "name": "aero-sim",
-  "version": "1.11.0",
-  "private": true,
-  "type": "module",
-  "description": "Quadcopter drone flight simulator",
-  "license": "MIT",
-  "engines": {
-    "node": "^20.19.0 || >=22.12.0"
-  },
-  "scripts": {
-    "setup:pyodide": "node scripts/copy-pyodide.mjs",
-    "check:i18n": "node scripts/check-i18n.mjs",
-    "predev": "npm run setup:pyodide",
-    "dev": "vite",
-    "prebuild": "npm run setup:pyodide && npm run check:i18n",
-    "build": "vite build",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@codemirror/autocomplete": "6.20.4",
-    "@codemirror/commands": "6.11.1",
-    "@codemirror/lang-python": "6.2.1",
-    "@codemirror/lint": "6.9.8",
-    "@codemirror/state": "6.7.6",
-    "@codemirror/theme-one-dark": "6.1.3",
-    "@codemirror/view": "6.43.15",
-    "@fontsource-variable/nunito": "5.3.0",
-    "@fortawesome/fontawesome-free": "6.4.0",
-    "codemirror": "6.0.2",
-    "pyodide": "314.0.8",
-    "three": "0.128.0"
-  },
-  "devDependencies": {
-    "autoprefixer": "10.6.2",
-    "postcss": "8.5.32",
-    "tailwindcss": "3.4.19",
-    "vite": "7.3.8"
-  }
+    "name": "aero-lab",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "description": "AERO-LAB — offline desktop quadcopter drone lab",
+    "license": "MIT",
+    "main": "electron/main.js",
+    "desktopName": "aero-lab.desktop",
+    "engines": {
+        "node": "^20.19.0 || >=22.12.0"
+    },
+    "scripts": {
+        "setup:pyodide": "node scripts/copy-pyodide.mjs",
+        "check:i18n": "node scripts/check-i18n.mjs",
+        "predev": "npm run setup:pyodide",
+        "dev": "vite",
+        "prebuild": "npm run setup:pyodide && npm run check:i18n",
+        "build": "vite build",
+        "preview": "vite preview",
+        "start:desktop": "electron .",
+        "dev:desktop": "npm run build && electron .",
+        "dist:linux": "npm run build && electron-builder --linux AppImage --publish never",
+        "dist:win": "npm run build && electron-builder --win nsis --publish never",
+        "icons": "node scripts/build-icons.mjs"
+    },
+    "dependencies": {
+        "@codemirror/autocomplete": "6.20.4",
+        "@codemirror/commands": "6.11.1",
+        "@codemirror/lang-python": "6.2.1",
+        "@codemirror/lint": "6.9.8",
+        "@codemirror/state": "6.7.6",
+        "@codemirror/theme-one-dark": "6.1.3",
+        "@codemirror/view": "6.43.15",
+        "@fontsource-variable/nunito": "5.3.0",
+        "@fortawesome/fontawesome-free": "6.4.0",
+        "codemirror": "6.0.2",
+        "pyodide": "314.0.8",
+        "three": "0.128.0"
+    },
+    "devDependencies": {
+        "autoprefixer": "10.6.2",
+        "electron": "^45.5.0",
+        "electron-builder": "^26.18.0",
+        "postcss": "8.5.32",
+        "sharp": "^0.35.5",
+        "tailwindcss": "3.4.19",
+        "vite": "7.3.8"
+    }
 }

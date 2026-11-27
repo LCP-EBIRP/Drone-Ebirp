@@ -1,0 +1,25 @@
+appId: pt.francpedro.aerolab
+productName: AERO-LAB
+directories:
+    output: release
+    buildResources: build
+files:
+    - electron/**/*
+    - dist/**/*
+    - package.json
+linux:
+    target: AppImage
+    category: Education
+    icon: build/icon-source.png
+    executableName: aero-lab
+    syncDesktopName: true
+win:
+    target: nsis
+    icon: build/icon.ico
+nsis:
+    oneClick: false
+    allowToChangeInstallationDirectory: true
+    createDesktopShortcut: always
+publish:
+    provider: github
+    releaseType: draft
