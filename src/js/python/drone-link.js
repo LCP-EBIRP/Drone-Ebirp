@@ -22,6 +22,8 @@ let active = false;
 let realFlightActive = false;
 let lastState = null;
 let unsubscribeState = null;
+let mockAvailable = false;
+let selectedType = 'tello';
 
 export function isDroneLinkActive() {
     return active;
@@ -67,32 +69,79 @@ export async function runRealDroneCommand(method, args = []) {
     return result.value;
 }
 
-export function initDroneLinkUI() {
+export async function initDroneLinkUI() {
     droneButton = document.getElementById('btn-drone-link');
     statusElement = document.getElementById('drone-link-status');
     if (!droneButton) return;
 
     // The link depends on the desktop bridge; hide the toggle on the web build.
-    if (!desktopDrone()) {
+    let info = null;
+    if (window.aeroDesktop?.getInfo) {
+        info = await window.aeroDesktop.getInfo().catch(() => null);
+    }
+    mockAvailable = info?.mockDrone === true;
+    if (!window.aeroDesktop?.drone) {
         droneButton.classList.add('hidden');
         return;
     }
 
     droneButton.addEventListener('click', () => {
         if (active) disableDroneLink();
-        else enableDroneLink();
+        else chooseAndEnable();
     });
 }
 
-async function enableDroneLink() {
+async function chooseAndEnable() {
+    let type = 'tello';
+    if (mockAvailable) {
+        type = await chooseBackendDialog();
+        if (!type) return;
+    }
+    enableDroneLink(type);
+}
+
+function chooseBackendDialog() {
+    return new Promise((resolve) => {
+        const overlay = document.createElement('div');
+        overlay.className = 'fixed inset-0 z-[60] flex items-center justify-center bg-black/50 pointer-events-auto';
+        overlay.innerHTML = `
+            <div class="glass-panel rounded-2xl p-5 max-w-sm mx-4" role="dialog" aria-modal="true" aria-label="${t('python.drone.backendTitle')}">
+                <h3 class="text-sm font-bold mb-3">${t('python.drone.backendTitle')}</h3>
+                <div class="flex flex-col gap-2">
+                    <button data-type="tello" class="sub-card rounded-xl px-3 py-2 text-xs font-semibold text-left hover:opacity-80 transition-all">${t('python.drone.backend.tello')}</button>
+                    <button data-type="mock" class="sub-card rounded-xl px-3 py-2 text-xs font-semibold text-left hover:opacity-80 transition-all">${t('python.drone.backend.mock')}</button>
+                </div>
+                <div class="flex justify-end mt-3">
+                    <button data-cancel class="text-xs font-semibold theme-muted-text hover:opacity-80 transition-all">${t('python.drone.confirmCancel')}</button>
+                </div>
+            </div>`;
+
+        const cleanup = (type) => {
+            overlay.remove();
+            resolve(type);
+        };
+
+        overlay.querySelector('[data-type="tello"]').addEventListener('click', () => cleanup('tello'));
+        overlay.querySelector('[data-type="mock"]').addEventListener('click', () => cleanup('mock'));
+        overlay.querySelector('[data-cancel]').addEventListener('click', () => cleanup(null));
+        overlay.addEventListener('click', (event) => {
+            if (event.target === overlay) cleanup(null);
+        });
+
+        document.body.appendChild(overlay);
+    });
+}
+
+async function enableDroneLink(type = 'tello') {
     const drone = desktopDrone();
     if (!drone || active) return;
 
+    selectedType = type;
     active = true;
     realFlightActive = false;
     updateDroneLinkUI('connecting');
 
-    const result = await drone.connect();
+    const result = await drone.connect(type);
     if (!result?.ok) {
         active = false;
         updateDroneLinkUI('off');
@@ -178,7 +227,7 @@ function updateDroneLinkUI(phase) {
         return;
     }
 
-    let text = t('python.drone.status.connected');
+    let text = t(selectedType === 'mock' ? 'python.drone.status.mock' : 'python.drone.status.connected');
     if (lastState && lastState.bat !== undefined) {
         const heightCm = Math.round(lastState.tof ?? 0);
         text += ` · ${t('python.drone.telemetry', { battery: lastState.bat, height: heightCm })}`;

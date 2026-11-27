@@ -3,9 +3,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('aeroDesktop', {
-    getVersion: () => ipcRenderer.invoke('aero:version'),
+    getInfo: () => ipcRenderer.invoke('aero:desktop-info'),
     drone: {
-        connect: () => ipcRenderer.invoke('aero:drone:connect'),
+        connect: (type) => ipcRenderer.invoke('aero:drone:connect', { type }),
         send: (method, args) => ipcRenderer.invoke('aero:drone:command', { method, args }),
         close: () => ipcRenderer.invoke('aero:drone:close'),
         onState: (listener) => {

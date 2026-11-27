@@ -8,6 +8,7 @@
 
 import dgram from 'node:dgram';
 import os from 'node:os';
+import { droneOk, droneFail, sleep } from './result.js';
 
 const DRONE_HOST = '192.168.10.1';
 const COMMAND_PORT = 8889;
@@ -63,18 +64,6 @@ const ANGLE_GETTERS = {
     get_yaw: 'yaw',
 };
 
-function fail(code, flightActive) {
-    return { ok: false, code, flightActive };
-}
-
-function ok(value, flightActive) {
-    return { ok: true, value, flightActive };
-}
-
-function sleep(seconds) {
-    return new Promise((resolve) => setTimeout(resolve, Math.max(0, seconds) * 1000));
-}
-
 function hasDroneSubnet() {
     return Object.values(os.networkInterfaces())
         .flat()
@@ -94,6 +83,7 @@ function parseKeyValue(text) {
 
 export class TelloBackend {
     constructor() {
+        this.type = 'tello';
         this.connected = false;
         this.flightActive = false;
         this.speedCmS = DEFAULT_SPEED_CM_S;
@@ -114,8 +104,8 @@ export class TelloBackend {
     }
 
     async connect() {
-        if (this.connected) return ok('ok', this.flightActive);
-        if (!hasDroneSubnet()) return fail('network', this.flightActive);
+        if (this.connected) return droneOk('ok', this.flightActive);
+        if (!hasDroneSubnet()) return droneFail('network', this.flightActive);
 
         const bound = await this.bindStateSocket();
         if (!bound.ok) return { ...bound, flightActive: this.flightActive };
@@ -127,7 +117,7 @@ export class TelloBackend {
         }
 
         this.connected = true;
-        return ok('ok', this.flightActive);
+        return droneOk('ok', this.flightActive);
     }
 
     async bindStateSocket() {
@@ -136,7 +126,7 @@ export class TelloBackend {
             // ICMP port-unreachable and busy-port errors must not crash the
             // main process: they resolve the connect result instead.
             socket.once('error', (err) => {
-                resolve(fail(err?.code === 'EADDRINUSE' ? 'busy' : 'network', this.flightActive));
+                resolve(droneFail(err?.code === 'EADDRINUSE' ? 'busy' : 'network', this.flightActive));
             });
             socket.bind(STATE_PORT, () => resolve({ ok: true }));
         });
@@ -183,12 +173,12 @@ export class TelloBackend {
 
                 const timer = setTimeout(() => {
                     if (remaining > 0) attempt(remaining - 1);
-                    else finish({ ok: false, code: 'timeout' });
+                    else finish(droneFail('timeout', this.flightActive));
                 }, RESPONSE_TIMEOUT_MS);
 
                 socket.on('message', onResponse);
                 socket.send(buffer, 0, buffer.length, COMMAND_PORT, DRONE_HOST, (err) => {
-                    if (err) finish({ ok: false, code: 'network' });
+                    if (err) finish(droneFail('network', this.flightActive));
                 });
             };
 
@@ -198,17 +188,17 @@ export class TelloBackend {
 
     async send(method, args = []) {
         if (method === 'connect') {
-            return this.connected ? ok('ok', this.flightActive) : this.connect();
+            return this.connected ? droneOk('ok', this.flightActive) : this.connect();
         }
 
-        if (!this.connected) return fail('unconnected', this.flightActive);
+        if (!this.connected) return droneFail('unconnected', this.flightActive);
 
         if (method === 'takeoff') {
             const result = await this.transmit('takeoff');
             if (!result.ok) return { ...result, flightActive: this.flightActive };
             this.flightActive = true;
             await sleep(TAKEOFF_DURATION_S);
-            return ok('ok', true);
+            return droneOk('ok', true);
         }
 
         if (method === 'land') {
@@ -216,13 +206,13 @@ export class TelloBackend {
             if (!result.ok) return { ...result, flightActive: this.flightActive };
             this.flightActive = false;
             await sleep(LAND_DURATION_S);
-            return ok('ok', false);
+            return droneOk('ok', false);
         }
 
         if (method === 'emergency') {
             const result = await this.transmit('emergency', 0);
             this.flightActive = false;
-            return result.ok ? ok('ok', false) : { ...result, flightActive: false };
+            return result.ok ? droneOk('ok', false) : { ...result, flightActive: false };
         }
 
         if (method === 'set_speed') {
@@ -230,18 +220,18 @@ export class TelloBackend {
             const result = await this.transmit(`speed ${speed}`);
             if (!result.ok) return { ...result, flightActive: this.flightActive };
             this.speedCmS = speed;
-            return ok('ok', this.flightActive);
+            return droneOk('ok', this.flightActive);
         }
 
         if (method === 'get_speed') {
-            return ok(this.speedCmS, this.flightActive);
+            return droneOk(this.speedCmS, this.flightActive);
         }
 
         if (method === 'send_rc_control') {
             const values = args.map((value) => Math.round(Number(value) || 0));
             const result = await this.transmit(`rc ${values.join(' ')}`);
             if (!result.ok) return { ...result, flightActive: this.flightActive };
-            return ok('ok', this.flightActive);
+            return droneOk('ok', this.flightActive);
         }
 
         if (MOVE_COMMANDS[method]) {
@@ -249,7 +239,7 @@ export class TelloBackend {
             const result = await this.transmit(`${MOVE_COMMANDS[method]} ${distance}`);
             if (!result.ok) return { ...result, flightActive: this.flightActive };
             await sleep(distance / this.speedCmS + MOVE_MARGIN_S);
-            return ok('ok', this.flightActive);
+            return droneOk('ok', this.flightActive);
         }
 
         if (ROTATE_COMMANDS[method]) {
@@ -257,7 +247,7 @@ export class TelloBackend {
             const result = await this.transmit(`${ROTATE_COMMANDS[method]} ${degrees}`);
             if (!result.ok) return { ...result, flightActive: this.flightActive };
             await sleep(degrees / ROTATE_SPEED_DEG_S + MOVE_MARGIN_S);
-            return ok('ok', this.flightActive);
+            return droneOk('ok', this.flightActive);
         }
 
         if (method === 'get_attitude') {
@@ -277,7 +267,7 @@ export class TelloBackend {
             return this.readStateValue(STATE_GETTERS[method]);
         }
 
-        return fail('unknown', this.flightActive);
+        return droneFail('unknown', this.flightActive);
     }
 
     async readStateValue([stateKey, unitScale, fallbackQuery]) {
@@ -291,38 +281,38 @@ export class TelloBackend {
             } else {
                 value = Math.round(state[stateKey] * unitScale);
             }
-            return ok(value, this.flightActive);
+            return droneOk(value, this.flightActive);
         }
 
         if (!fallbackQuery) {
-            return ok(stateKey === 'mid' ? -1 : 0, this.flightActive);
+            return droneOk(stateKey === 'mid' ? -1 : 0, this.flightActive);
         }
 
         const result = await this.transmit(fallbackQuery);
         if (!result.ok) return { ...result, flightActive: this.flightActive };
-        return ok(this.parseQueryValue(fallbackQuery, result.reply), this.flightActive);
+        return droneOk(this.parseQueryValue(fallbackQuery, result.reply), this.flightActive);
     }
 
     async readAttitude() {
         const state = this.state;
         if (state) {
-            return ok([state.pitch ?? 0, state.roll ?? 0, state.yaw ?? 0], this.flightActive);
+            return droneOk([state.pitch ?? 0, state.roll ?? 0, state.yaw ?? 0], this.flightActive);
         }
         const result = await this.transmit('attitude?');
         if (!result.ok) return { ...result, flightActive: this.flightActive };
         const parsed = parseKeyValue(result.reply);
-        return ok([parsed.pitch ?? 0, parsed.roll ?? 0, parsed.yaw ?? 0], this.flightActive);
+        return droneOk([parsed.pitch ?? 0, parsed.roll ?? 0, parsed.yaw ?? 0], this.flightActive);
     }
 
     async readAngle(angleKey) {
         const state = this.state;
         if (state && state[angleKey] !== undefined) {
-            return ok(state[angleKey], this.flightActive);
+            return droneOk(state[angleKey], this.flightActive);
         }
         const result = await this.transmit('attitude?');
         if (!result.ok) return { ...result, flightActive: this.flightActive };
         const parsed = parseKeyValue(result.reply);
-        return ok(parsed[angleKey] ?? 0, this.flightActive);
+        return droneOk(parsed[angleKey] ?? 0, this.flightActive);
     }
 
     parseQueryValue(query, reply) {

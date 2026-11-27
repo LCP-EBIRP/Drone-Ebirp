@@ -15,7 +15,7 @@ jobs:
     build:
         strategy:
             matrix:
-                os: [ubuntu-latest, windows-latest]
+                os: [ubuntu-latest, windows-latest, macos-latest]
         runs-on: ${{ matrix.os }}
         steps:
             - uses: actions/checkout@v4
@@ -31,5 +31,9 @@ jobs:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
             - run: npx electron-builder --win nsis --publish always
               if: matrix.os == 'windows-latest'
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            - run: npx electron-builder --mac --publish always
+              if: matrix.os == 'macos-latest'
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

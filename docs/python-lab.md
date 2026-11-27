@@ -736,8 +736,12 @@ Na aplicação desktop, o botão **Drone real** na barra do Python Lab liga o mo
 - O vídeo FPV não está disponível no modo real.
 - Recomenda-se executar o script primeiro na simulação e só depois no drone real.
 
+### Sem drone? Modo de teste
+
+A aplicação pode arrancar com um drone sintético para demonstrar o fluxo completo (ligação, confirmação, telemetria, stop) sem hardware: `AERO_LAB_MOCK_DRONE=1 npm run dev:desktop` (Linux/macOS) ou `$env:AERO_LAB_MOCK_DRONE='1'; npm run dev:desktop` (Windows PowerShell). Com a variável ativa, o botão **Drone real** oferece também a opção "Drone de teste", que responde com telemetria sintética.
+
 ### Segurança
 
 - O drone real nunca levanta voo sem confirmação explícita em cada execução.
 - Mantenha a área livre e respeite a regulamentação local — o simulador não substitui a formação de voo real.
-- O modo de drone real só existe na aplicação desktop; no site o botão não aparece.
+- O modo de drone real só existe na aplicação desktop (Linux, Windows e macOS); no site o botão não aparece.

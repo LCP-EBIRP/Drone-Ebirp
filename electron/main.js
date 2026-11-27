@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TelloBackend } from './bridge/tello.js';
+import { DRONE_BACKENDS } from './bridge/index.js';
 
 const isDev = !app.isPackaged;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -128,23 +128,41 @@ function createWindow() {
 
 function setupMenu() {
     if (!isDev) {
-        Menu.setApplicationMenu(null);
+        if (process.platform === 'darwin') {
+            // On macOS, copy/paste in the code editor is routed through the
+            // app menu; keep the standard application and edit menus.
+            Menu.setApplicationMenu(Menu.buildFromTemplate([
+                { role: 'appMenu' },
+                { role: 'editMenu' },
+            ]));
+        } else {
+            Menu.setApplicationMenu(null);
+        }
         return;
     }
-    Menu.setApplicationMenu(Menu.buildFromTemplate([
-        {
-            label: 'View',
-            submenu: [
-                { role: 'reload' },
-                { role: 'toggleDevTools' },
-            ],
-        },
-    ]));
+
+    const template = [];
+    if (process.platform === 'darwin') {
+        template.push({ role: 'appMenu' }, { role: 'editMenu' });
+    }
+    template.push({
+        label: 'View',
+        submenu: [
+            { role: 'reload' },
+            { role: 'toggleDevTools' },
+        ],
+    });
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 app.whenReady().then(() => {
     protocol.handle(APP_SCHEME, (request) => serveFromDist(request.url));
     ipcMain.handle('aero:version', () => app.getVersion());
+    ipcMain.handle('aero:desktop-info', () => ({
+        version: app.getVersion(),
+        // Synthetic drone for demos and development; hidden by default.
+        mockDrone: process.env.AERO_LAB_MOCK_DRONE === '1',
+    }));
     setupDroneIpc();
     setupMenu();
     createWindow();
@@ -165,9 +183,18 @@ function broadcastDroneState(state) {
 }
 
 function setupDroneIpc() {
-    ipcMain.handle('aero:drone:connect', () => {
+    ipcMain.handle('aero:drone:connect', (_event, payload) => {
+        const type = payload?.type || 'tello';
+        const BackendClass = DRONE_BACKENDS[type];
+        if (!BackendClass) {
+            return { ok: false, code: 'unknown_backend', flightActive: false };
+        }
+        if (droneBackend && droneBackend.type !== type) {
+            droneBackend.close();
+            droneBackend = null;
+        }
         if (!droneBackend) {
-            droneBackend = new TelloBackend();
+            droneBackend = new BackendClass();
             droneBackend.onState(broadcastDroneState);
         }
         return droneBackend.connect();

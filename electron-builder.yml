@@ -16,6 +16,12 @@ linux:
 win:
     target: nsis
     icon: build/icon.ico
+mac:
+    target:
+        - dmg
+        - zip
+    category: public.app-category.education
+    icon: build/icon-source.png
 nsis:
     oneClick: false
     allowToChangeInstallationDirectory: true
