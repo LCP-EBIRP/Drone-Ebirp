@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { droneState } from '../core/state.js';
+import { droneState, telemetryMirror } from '../core/state.js';
 import { formatNumber, t } from '../i18n/index.js';
 
 const TELEMETRY_INTERVAL = 1 / 10;
@@ -32,7 +32,10 @@ export function initFPVHUD() {
 
 function updateTelemetry(state) {
     const altitudeText = `${formatNumber(state.renderPos.y, 1)} m`;
-    const speedText = `${formatNumber(state.vel.length(), 1)} m/s`;
+    // While mirroring a real/mock drone, show the estimated telemetry speed
+    // instead of the untouched simulation velocity.
+    const speed = telemetryMirror.active ? telemetryMirror.speedMps : state.vel.length();
+    const speedText = `${formatNumber(speed, 1)} m/s`;
     const batVal = Math.round(state.battery);
     const batteryText = `${batVal}%`;
     const throttleText = `${Math.round(state.throttle)}%`;

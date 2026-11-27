@@ -4,6 +4,7 @@
 // mode is active; student code and the djitellopy shim stay untouched.
 
 import { showToast } from '../core/toast.js';
+import { telemetryMirror } from '../core/state.js';
 import { t } from '../i18n/index.js';
 
 const ERROR_TOAST_KEYS = {
@@ -24,6 +25,31 @@ let lastState = null;
 let unsubscribeState = null;
 let mockAvailable = false;
 let selectedType = 'tello';
+let lastMirrorSample = null;
+let mirrorSpeedMps = 0;
+
+function mirrorTelemetry(state) {
+    // Feed the visual mirror so the rendered drone follows the real/mock
+    // telemetry while the link is active.
+    const now = performance.now();
+    const tof = state.tof ?? 0;
+    if (lastMirrorSample) {
+        const dt = (now - lastMirrorSample.time) / 1000;
+        if (dt > 0.01) {
+            const instantSpeed = Math.abs(tof - lastMirrorSample.tof) / dt / 100;
+            mirrorSpeedMps = mirrorSpeedMps * 0.6 + instantSpeed * 0.4;
+        }
+    }
+    lastMirrorSample = { time: now, tof };
+
+    telemetryMirror.active = true;
+    telemetryMirror.altitudeCm = tof;
+    telemetryMirror.yawDeg = state.yaw ?? 0;
+    telemetryMirror.pitchDeg = state.pitch ?? 0;
+    telemetryMirror.rollDeg = state.roll ?? 0;
+    telemetryMirror.battery = state.bat ?? 100;
+    telemetryMirror.speedMps = mirrorSpeedMps;
+}
 
 export function isDroneLinkActive() {
     return active;
@@ -52,7 +78,7 @@ export async function runRealDroneCommand(method, args = []) {
 
     let result;
     try {
-        result = method === 'connect' ? await drone.connect() : await drone.send(method, args);
+        result = method === 'connect' ? await drone.connect(selectedType) : await drone.send(method, args);
     } catch (error) {
         throw { code: 'drone_error', message: `${translateError('drone_error')} ${error?.message || ''}`.trim() };
     }
@@ -151,6 +177,7 @@ async function enableDroneLink(type = 'tello') {
 
     unsubscribeState = drone.onState((state) => {
         lastState = state;
+        mirrorTelemetry(state);
         updateDroneLinkUI();
     });
     updateDroneLinkUI();
@@ -174,6 +201,9 @@ async function disableDroneLink() {
     unsubscribeState?.();
     unsubscribeState = null;
     lastState = null;
+    lastMirrorSample = null;
+    mirrorSpeedMps = 0;
+    telemetryMirror.active = false;
     drone?.close();
     updateDroneLinkUI('off');
     showToast('python.drone.consoleDisabled', 'info');

@@ -55,6 +55,19 @@ export const droneState = {
     snapCamera: true,
 };
 
+// Real-drone telemetry mirror (AERO-LAB desktop): when active, the visual
+// layer renders the real/mock drone telemetry instead of the simulated
+// physics. The physics state (pos, vel, quaternion) is never touched.
+export const telemetryMirror = {
+    active: false,
+    altitudeCm: 0,
+    yawDeg: 0,
+    pitchDeg: 0,
+    rollDeg: 0,
+    battery: 100,
+    speedMps: 0,
+};
+
 // Keyboard state
 export const keys = {};
 

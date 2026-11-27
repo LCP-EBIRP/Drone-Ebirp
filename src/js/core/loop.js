@@ -4,6 +4,7 @@ import { updateHUD } from '../ui/hud.js';
 import { notifyCrash, refreshFlightStatus } from '../ui/flight-status.js';
 import { addCameraShake, updateCamera } from '../simulation/camera.js';
 import { updateDroneShadow } from '../scene/atmosphere.js';
+import { applyTelemetryMirror } from '../scene/telemetry-mirror.js';
 import { updateTrail } from '../scene/trail.js';
 import { updateGateFx } from '../scene/gate-fx.js';
 import { updateMission } from '../python/mission.js';
@@ -146,6 +147,7 @@ export function startLoop({ scene, camera, renderer, world }) {
 
         const alpha = Math.min(accumulator / FIXED_DT, 1);
         updateRenderTransforms(alpha, world);
+        applyTelemetryMirror();
         updatePropellers(frameDt, world);
         updateCamera(camera, frameDt, world);
         updateSunShadow();
