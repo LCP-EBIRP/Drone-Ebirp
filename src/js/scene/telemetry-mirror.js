@@ -9,7 +9,7 @@ import { GROUND_HEIGHT } from '../simulation/constants.js';
 
 const _mirrorEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
-export function applyTelemetryMirror() {
+export function applyTelemetryMirror(world) {
     if (!telemetryMirror.active) return;
 
     const altitude = Math.max(0, telemetryMirror.altitudeCm) / 100;
@@ -24,6 +24,11 @@ export function applyTelemetryMirror() {
         'YXZ',
     );
     droneState.renderQuaternion.setFromEuler(_mirrorEuler);
+
+    // updateRenderTransforms already placed the mesh from the physics state;
+    // re-place it from the mirrored state so the model follows the telemetry.
+    world.droneMesh.position.copy(droneState.renderPos);
+    world.droneMesh.quaternion.copy(droneState.renderQuaternion);
 
     droneState.battery = Math.round(telemetryMirror.battery);
 
