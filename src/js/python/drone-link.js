@@ -27,6 +27,7 @@ let mockAvailable = false;
 let selectedType = 'tello';
 let lastMirrorSample = null;
 let mirrorSpeedMps = 0;
+let mirrorYawUnwrapped = null;
 
 function mirrorTelemetry(state) {
     // Feed the visual mirror so the rendered drone follows the real/mock
@@ -42,9 +43,20 @@ function mirrorTelemetry(state) {
     }
     lastMirrorSample = { time: now, tof };
 
+    // Unwrap yaw (reported 0-359) so smoothing follows the continuous
+    // rotation instead of spinning backwards across the 360/0 boundary.
+    const rawYaw = state.yaw ?? 0;
+    if (mirrorYawUnwrapped === null) {
+        mirrorYawUnwrapped = rawYaw;
+    } else {
+        let delta = rawYaw - (mirrorYawUnwrapped % 360);
+        delta = ((delta % 360) + 540) % 360 - 180;
+        mirrorYawUnwrapped += delta;
+    }
+
     telemetryMirror.active = true;
     telemetryMirror.altitudeCm = tof;
-    telemetryMirror.yawDeg = state.yaw ?? 0;
+    telemetryMirror.yawDeg = mirrorYawUnwrapped;
     telemetryMirror.pitchDeg = state.pitch ?? 0;
     telemetryMirror.rollDeg = state.roll ?? 0;
     telemetryMirror.battery = state.bat ?? 100;
@@ -203,6 +215,7 @@ async function disableDroneLink() {
     lastState = null;
     lastMirrorSample = null;
     mirrorSpeedMps = 0;
+    mirrorYawUnwrapped = null;
     telemetryMirror.active = false;
     drone?.close();
     updateDroneLinkUI('off');

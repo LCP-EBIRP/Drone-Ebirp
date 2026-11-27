@@ -147,7 +147,7 @@ export function startLoop({ scene, camera, renderer, world }) {
 
         const alpha = Math.min(accumulator / FIXED_DT, 1);
         updateRenderTransforms(alpha, world);
-        applyTelemetryMirror(world);
+        applyTelemetryMirror(world, frameDt);
         updatePropellers(frameDt, world);
         updateCamera(camera, frameDt, world);
         updateSunShadow();
