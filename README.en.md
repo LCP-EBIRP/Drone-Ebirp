@@ -1,36 +1,39 @@
 [🇬🇧 English](README.en.md) | [🇵🇹 Português](README.md)
 
-# AERO-SIM
+# AERO-LAB
 
-A quadcopter flight simulator for manual training and for learning Python programming.
+The AERO-SIM drone lab: the same application, now as an **offline desktop app** — for manual training and for learning Python programming, including sending code to a **real drone**.
 
-**Current version: 1.11.0**
+**Current version: 0.1.1**
 
-🔗 **Online app:** https://franc-pedro.github.io/Aero-Sim/
+⬇️ **Download (Linux, Windows and macOS):** [Releases](https://github.com/franc-pedro/Aero-Sim/releases)
+🔗 **Demo web version (AERO-SIM):** https://franc-pedro.github.io/Aero-Sim/
 
 ## What it includes
 
-- Manual mode with keyboard, gamepad and touch controls.
-- **Metric test arena**: a pavilion with a 1 m grid on the floor and walls, height rulers and a marked helipad with coordinates.
-- **Three camera modes**: follow, orbit and FPV (key C).
-- Flight aids: nose indicator and trajectory line, at true Tello scale.
-- FPV-style telemetry HUD with altitude, speed and artificial horizon.
-- **9 Python missions** with lessons, quizzes, progressive hints and local progress tracking.
-- Missions covering sequences, loops, functions, variables, conditions, sensors, mission pads and inspection.
-- Simulated sensors: attitude, height, battery and `get_mission_pad_id()`/pad distances.
+- Everything the AERO-SIM web offers: Manual mode with keyboard, gamepad and touch controls; the metric test arena; three cameras (follow, orbit and FPV); the FPV-style telemetry HUD; **Light** and **Dark** themes.
+- **Offline desktop app**: executables for **Linux (AppImage)**, **Windows (EXE)** and **macOS (DMG)** — no backend, no CDNs, no internet connection.
+- **Real drone code**: in the Python Lab, the **Real drone** button sends student code to a **DJI Tello** over Wi-Fi, with a confirmation before each run, automatic landing on Stop and a **real-time telemetry mirror** (the 3D drone on screen follows the physical drone).
+- **Hardware-free test drone**: with `AERO_LAB_MOCK_DRONE=1`, real-drone mode works with a synthetic drone — ideal for demos and lesson prep.
+- **9 Python missions** with lessons, quizzes, progressive hints and local progress tracking, running on Pyodide (100 % local Python).
 - Interface in **English** and **Português (PT)**.
-- **Light** and **Dark** themes.
-- Works without a backend and without CDNs. Student code and progress stay only in the browser.
 
 ## Requirements
 
-To use the Python Lab you need a modern browser with **JSPI**:
+- Linux, Windows 10+ or macOS. Nothing else: the executable includes everything (runtime, Python and the simulator assets).
+- For the real drone: a DJI Tello and the computer connected to the drone's Wi-Fi.
 
-- Chrome/Edge 137+
-- Firefox 153+
-- Safari 27+
+## Installation
 
-Without JSPI, Manual mode remains available.
+Download the executable for your system from the [Releases](https://github.com/franc-pedro/Aero-Sim/releases):
+
+| System | File |
+|---|---|
+| Linux | `AERO-LAB-x.y.z.AppImage` |
+| Windows | `AERO-LAB Setup x.y.z.exe` |
+| macOS | `AERO-LAB-x.y.z.dmg` |
+
+The installer is unsigned: on Windows, SmartScreen may ask for "More info" → "Run anyway"; on macOS, right-click → "Open" on the first launch.
 
 ## Local development
 
@@ -38,12 +41,15 @@ Requires Node.js `^20.19.0` or `>=22.12.0`.
 
 ```bash
 npm install
-npm run dev
+npm run dev           # web (browser)
+npm run dev:desktop   # desktop (Electron, includes the build)
 npm run build
 npm run check:i18n
+npm run dist:linux    # AppImage
+npm run dist:win      # EXE (Windows)
 ```
 
-The production build is generated in `dist/` and includes Pyodide locally.
+The production build is generated in `dist/` and includes Pyodide locally. To test real-drone mode without hardware, start with `AERO_LAB_MOCK_DRONE=1` (Linux/macOS) or `$env:AERO_LAB_MOCK_DRONE='1'` (Windows PowerShell).
 
 ## Documentation
 
@@ -58,6 +64,6 @@ During its construction, AI tools were used to assist with code generation, test
 
 ## License
 
-AERO-SIM code is released under the **MIT license** [`LICENSE`](LICENSE).
+AERO-LAB code is released under the **MIT license** [`LICENSE`](LICENSE).
 
 Third-party libraries keep their respective licenses; see [`THIRD_PARTY_NOTICES.en.md`](THIRD_PARTY_NOTICES.en.md).

@@ -1,36 +1,39 @@
 [🇬🇧 English](README.en.md) | [🇵🇹 Português](README.md)
 
-# AERO-SIM
+# AERO-LAB
 
-Simulador de voo de um quadcopter para treino manual e para aprender programação com Python.
+O laboratório de drones do AERO-SIM: a mesma aplicação, agora como **app desktop offline** — para treino manual e para aprender programação com Python, incluindo o envio de código a um **drone real**.
 
-**Versão atual: 1.11.0**
+**Versão atual: 0.1.1**
 
-🔗 **Aplicação online:** https://franc-pedro.github.io/Aero-Sim/
+⬇️ **Descarregar (Linux, Windows e macOS):** [Releases](https://github.com/franc-pedro/Aero-Sim/releases)
+🔗 **Versão web de demonstração (AERO-SIM):** https://franc-pedro.github.io/Aero-Sim/
 
 ## O que inclui
 
-- Modo Manual com teclado, gamepad e controlos de toque.
-- **Arena de testes métrica**: pavilhão com grelha de 1 m no chão e nas paredes, réguas de altura e helipad marcado com coordenadas.
-- **Três modos de câmara**: perseguição, orbital e FPV (tecla C).
-- Auxiliares de voo: indicador de frente e linha de trajetória, à escala real do Tello.
-- HUD de telemetria estilo FPV com altitude, velocidade e horizonte artificial.
-- **9 missões Python** com lições, quizzes, dicas progressivas e progresso local.
-- Missões de sequência, ciclos, funções, variáveis, condições, sensores, mission pads e inspeção.
-- Sensores simulados: atitude, altura, bateria e `get_mission_pad_id()`/distâncias aos pads.
+- Tudo o que o AERO-SIM web oferece: modo Manual com teclado, gamepad e controlos de toque; arena de testes métrica; três câmaras (perseguição, orbital e FPV); HUD de telemetria estilo FPV; temas **Claro** e **Escuro**.
+- **App desktop offline**: executáveis para **Linux (AppImage)**, **Windows (EXE)** e **macOS (DMG)** — sem backend, sem CDNs, sem ligação à internet.
+- **Envio de código ao drone real**: no Python Lab, o botão **Drone real** envia o código dos alunos a um **DJI Tello** por Wi-Fi, com confirmação antes de cada execução, aterragem automática no Stop e **espelho de telemetria em tempo real** (o drone 3D no ecrã segue a telemetria do drone físico).
+- **Drone de teste sem hardware**: com `AERO_LAB_MOCK_DRONE=1`, o modo de drone real funciona com um drone sintético — ideal para demonstrações e preparação de aulas.
+- **9 missões Python** com lições, quizzes, dicas progressivas e progresso local, executadas no Pyodide (Python 100 % local).
 - Interface em **English** e **Português (PT)**.
-- Temas **Claro** e **Escuro**.
-- Funciona sem backend e sem CDNs. O código e o progresso dos alunos ficam apenas no browser.
 
 ## Requisitos
 
-Para usar o Python Lab é necessário um browser moderno com **JSPI**:
+- Linux, Windows 10+ ou macOS. Nada mais: o executável inclui tudo (runtime, Python e os assets do simulador).
+- Para o drone real: um DJI Tello e a ligação do computador à Wi-Fi do drone.
 
-- Chrome/Edge 137+
-- Firefox 153+
-- Safari 27+
+## Instalação
 
-Sem JSPI, o modo Manual continua disponível.
+Descarregue o executável para o seu sistema nas [Releases](https://github.com/franc-pedro/Aero-Sim/releases):
+
+| Sistema | Ficheiro |
+|---|---|
+| Linux | `AERO-LAB-x.y.z.AppImage` |
+| Windows | `AERO-LAB Setup x.y.z.exe` |
+| macOS | `AERO-LAB-x.y.z.dmg` |
+
+O instalador não é assinado: no Windows, o SmartScreen pode pedir "Mais informações" → "Executar de qualquer forma"; no macOS, use o clique direito → "Abrir" no primeiro arranque.
 
 ## Desenvolvimento local
 
@@ -38,12 +41,15 @@ Requer Node.js `^20.19.0` ou `>=22.12.0`.
 
 ```bash
 npm install
-npm run dev
+npm run dev           # web (browser)
+npm run dev:desktop   # desktop (Electron, inclui o build)
 npm run build
 npm run check:i18n
+npm run dist:linux    # AppImage
+npm run dist:win      # EXE (Windows)
 ```
 
-O build de produção é gerado em `dist/` e inclui o Pyodide localmente.
+O build de produção é gerado em `dist/` e inclui o Pyodide localmente. Para testar o modo de drone real sem hardware, arranque com `AERO_LAB_MOCK_DRONE=1` (Linux/macOS) ou `$env:AERO_LAB_MOCK_DRONE='1'` (Windows PowerShell).
 
 ## Documentação
 
@@ -58,6 +64,6 @@ Durante sua construção, ferramentas de Inteligência Artificial foram utilizad
 
 ## Licença
 
-O código do AERO-SIM é distribuído sob a **licença MIT** [`LICENSE`](LICENSE).
+O código do AERO-LAB é distribuído sob a **licença MIT** [`LICENSE`](LICENSE).
 
 As bibliotecas de terceiros mantêm as respetivas licenças; [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

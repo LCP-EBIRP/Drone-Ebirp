@@ -28,6 +28,24 @@ Este projeto inclui bibliotecas de terceiros distribuídas localmente no build.
 
 - Licença: Mozilla Public License 2.0 (MPL-2.0)
 - Website: https://pyodide.org/
+
+## Electron 45.5.0
+
+- Licença: MIT
+- Website: https://www.electronjs.org/
+- Código-fonte: https://github.com/electron/electron
+
+## electron-builder 26.18.0
+
+- Licença: MIT
+- Website: https://www.electron.build/
+- Código-fonte: https://github.com/electron-userland/electron-builder
+
+## Sharp 0.35.5
+
+- Licença: Apache-2.0
+- Website: https://sharp.pixelplumbing.com/
+- Código-fonte: https://github.com/lovell/sharp
 - Código-fonte: https://github.com/pyodide/pyodide
 - Inclui CPython e componentes do Emscripten; ver as licenças da distribuição.
 

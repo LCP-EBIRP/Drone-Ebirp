@@ -31,6 +31,24 @@ This project includes third-party libraries bundled locally in the build.
 - Source code: https://github.com/pyodide/pyodide
 - Includes CPython and Emscripten components; see the distribution licenses.
 
+## Electron 45.5.0
+
+- License: MIT
+- Website: https://www.electronjs.org/
+- Source code: https://github.com/electron/electron
+
+## electron-builder 26.18.0
+
+- License: MIT
+- Website: https://www.electron.build/
+- Source code: https://github.com/electron-userland/electron-builder
+
+## Sharp 0.35.5
+
+- License: Apache-2.0
+- Website: https://sharp.pixelplumbing.com/
+- Source code: https://github.com/lovell/sharp
+
 ## CodeMirror 6 and Lezer
 
 - License: MIT
