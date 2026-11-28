@@ -4,6 +4,8 @@
 
 Simulador de voo de um quadcopter para treino manual e para aprender programação com Python.
 
+> **⚠️ Versão de demonstração (modo de manutenção)** — o AERO-SIM web recebe apenas correções de bugs. O desenvolvimento ativo mudou para o **AERO-LAB**, a aplicação desktop offline (Linux, Windows e macOS), disponível nas [**Releases**](https://github.com/franc-pedro/Aero-Sim/releases) deste repositório.
+
 **Versão atual: 1.11.0**
 
 🔗 **Aplicação online:** https://franc-pedro.github.io/Aero-Sim/
