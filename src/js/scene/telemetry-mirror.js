@@ -1,52 +1,93 @@
 // Telemetry mirror (AERO-LAB desktop): while the real-drone link is active,
-// the rendered drone follows the real/mock telemetry. This is a render-layer
-// effect only — it overwrites the interpolated render state after the physics
-// step, leaving pos, vel and quaternion untouched.
+// the rendered drone follows the real/mock drone telemetry. This is a
+// render-layer effect only — the physics state is never touched.
 //
-// Telemetry arrives at ~5 Hz, so the mirror target is approached with
-// exponential smoothing per frame; the rendered motion stays continuous like
-// the simulated flight.
+// Telemetry arrives in discrete packets (~5 Hz from the real Tello, ~10 Hz
+// from the mock), so the mirror renders the recent past with a small fixed
+// delay and interpolates linearly between packets — the same technique
+// networked games use. The motion is continuous by construction, whatever
+// the packet rate is.
 
 import * as THREE from 'three';
 import { droneState, telemetryMirror } from '../core/state.js';
 import { GROUND_HEIGHT } from '../simulation/constants.js';
 
-const SMOOTH_RATE = 12;
+const SAMPLE_BUFFER_SIZE = 16;
+const RENDER_DELAY_MS = 250;
 
 const _mirrorEuler = new THREE.Euler(0, 0, 0, 'YXZ');
-const _targetPos = new THREE.Vector3();
-const _targetQuaternion = new THREE.Quaternion();
+const samples = [];
 
-export function applyTelemetryMirror(world, dt) {
-    if (!telemetryMirror.active) return;
+export function pushMirrorSample({ altitudeCm, xM, zM, yawDeg, pitchDeg, rollDeg, battery }) {
+    samples.push({ t: performance.now(), altitudeCm, xM, zM, yawDeg, pitchDeg, rollDeg, battery });
+    if (samples.length > SAMPLE_BUFFER_SIZE) samples.shift();
+}
 
-    _targetPos.set(
-        droneState.pos.x,
-        GROUND_HEIGHT + Math.max(0, telemetryMirror.altitudeCm) / 100,
-        droneState.pos.z,
+function lerp(a, b, alpha) {
+    return a + (b - a) * alpha;
+}
+
+export function applyTelemetryMirror(world) {
+    if (!telemetryMirror.active) {
+        samples.length = 0;
+        return;
+    }
+    if (samples.length === 0) return;
+
+    const first = samples[0];
+    const last = samples[samples.length - 1];
+    const renderTime = performance.now() - RENDER_DELAY_MS;
+
+    let pose;
+    if (renderTime <= first.t) {
+        pose = first; // still filling the delay buffer: hold
+    } else if (renderTime >= last.t) {
+        pose = last; // packet overdue: hold, never extrapolate
+    } else {
+        let a = first;
+        let b = last;
+        for (let i = 0; i < samples.length - 1; i++) {
+            if (samples[i].t <= renderTime && samples[i + 1].t > renderTime) {
+                a = samples[i];
+                b = samples[i + 1];
+                break;
+            }
+        }
+        const alpha = (renderTime - a.t) / (b.t - a.t);
+        pose = {
+            altitudeCm: lerp(a.altitudeCm, b.altitudeCm, alpha),
+            xM: lerp(a.xM, b.xM, alpha),
+            zM: lerp(a.zM, b.zM, alpha),
+            yawDeg: lerp(a.yawDeg, b.yawDeg, alpha),
+            pitchDeg: lerp(a.pitchDeg, b.pitchDeg, alpha),
+            rollDeg: lerp(a.rollDeg, b.rollDeg, alpha),
+            battery: b.battery,
+        };
+    }
+
+    droneState.renderPos.set(
+        droneState.pos.x + pose.xM,
+        GROUND_HEIGHT + Math.max(0, pose.altitudeCm) / 100,
+        droneState.pos.z + pose.zM,
     );
 
     _mirrorEuler.set(
-        THREE.MathUtils.degToRad(telemetryMirror.pitchDeg),
-        THREE.MathUtils.degToRad(telemetryMirror.yawDeg),
-        THREE.MathUtils.degToRad(telemetryMirror.rollDeg),
+        THREE.MathUtils.degToRad(pose.pitchDeg),
+        THREE.MathUtils.degToRad(pose.yawDeg),
+        THREE.MathUtils.degToRad(pose.rollDeg),
         'YXZ',
     );
-    _targetQuaternion.setFromEuler(_mirrorEuler);
-
-    const smoothing = 1 - Math.exp(-(SMOOTH_RATE || 12) * Math.max(dt, 0));
-    droneState.renderPos.lerp(_targetPos, smoothing);
-    droneState.renderQuaternion.slerp(_targetQuaternion, smoothing);
+    droneState.renderQuaternion.setFromEuler(_mirrorEuler);
 
     // updateRenderTransforms already placed the mesh from the physics state;
     // re-place it from the mirrored state so the model follows the telemetry.
     world.droneMesh.position.copy(droneState.renderPos);
     world.droneMesh.quaternion.copy(droneState.renderQuaternion);
 
-    droneState.battery = Math.round(telemetryMirror.battery);
+    droneState.battery = Math.round(pose.battery);
 
     // Keep the props spinning while the mirrored drone is airborne.
-    const target = _targetPos.y - GROUND_HEIGHT > 0.05 ? 40 : 0;
+    const target = pose.altitudeCm > 5 ? 40 : 0;
     for (let i = 0; i < droneState.rotorSpeeds.length; i++) {
         const sign = (i === 0 || i === 3) ? 1 : -1;
         droneState.rotorSpeeds[i] = target * sign;

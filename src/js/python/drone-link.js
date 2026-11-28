@@ -5,6 +5,7 @@
 
 import { showToast } from '../core/toast.js';
 import { telemetryMirror } from '../core/state.js';
+import { pushMirrorSample } from '../scene/telemetry-mirror.js';
 import { t } from '../i18n/index.js';
 
 const ERROR_TOAST_KEYS = {
@@ -30,8 +31,8 @@ let mirrorSpeedMps = 0;
 let mirrorYawUnwrapped = null;
 
 function mirrorTelemetry(state) {
-    // Feed the visual mirror so the rendered drone follows the real/mock
-    // telemetry while the link is active.
+    // Feed the visual mirror (see telemetry-mirror.js): one sample per
+    // telemetry packet, with yaw unwrapped to a continuous angle.
     const now = performance.now();
     const tof = state.tof ?? 0;
     if (lastMirrorSample) {
@@ -43,8 +44,6 @@ function mirrorTelemetry(state) {
     }
     lastMirrorSample = { time: now, tof };
 
-    // Unwrap yaw (reported 0-359) so smoothing follows the continuous
-    // rotation instead of spinning backwards across the 360/0 boundary.
     const rawYaw = state.yaw ?? 0;
     if (mirrorYawUnwrapped === null) {
         mirrorYawUnwrapped = rawYaw;
@@ -54,12 +53,16 @@ function mirrorTelemetry(state) {
         mirrorYawUnwrapped += delta;
     }
 
-    telemetryMirror.active = true;
-    telemetryMirror.altitudeCm = tof;
-    telemetryMirror.yawDeg = mirrorYawUnwrapped;
-    telemetryMirror.pitchDeg = state.pitch ?? 0;
-    telemetryMirror.rollDeg = state.roll ?? 0;
-    telemetryMirror.battery = state.bat ?? 100;
+    pushMirrorSample({
+        altitudeCm: tof,
+        xM: state.mx ?? 0,
+        zM: state.mz ?? 0,
+        yawDeg: mirrorYawUnwrapped,
+        pitchDeg: state.pitch ?? 0,
+        rollDeg: state.roll ?? 0,
+        battery: state.bat ?? 100,
+    });
+
     telemetryMirror.speedMps = mirrorSpeedMps;
 }
 
@@ -177,6 +180,7 @@ async function enableDroneLink(type = 'tello') {
     selectedType = type;
     active = true;
     realFlightActive = false;
+    telemetryMirror.active = true;
     updateDroneLinkUI('connecting');
 
     const result = await drone.connect(type);

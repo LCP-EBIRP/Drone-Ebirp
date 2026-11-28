@@ -5,7 +5,7 @@
 
 import { droneOk, droneFail, sleep } from './result.js';
 
-const TELEMETRY_INTERVAL_MS = 200;
+const TELEMETRY_INTERVAL_MS = 100;
 const TAKEOFF_DURATION_S = 5.0;
 const LAND_DURATION_S = 4.0;
 const MOVE_MARGIN_S = 1.0;
@@ -51,6 +51,9 @@ export class MockBackend {
         this.targetAltitudeCm = 0;
         this.yawDeg = 0;
         this.targetYawDeg = 0;
+        // Estimated world position (meters, relative to the takeoff spot).
+        this.posM = { x: 0, z: 0 };
+        this.targetPosM = { x: 0, z: 0 };
         this.battery = 87;
         this.state = null;
         this.stateListeners = [];
@@ -75,7 +78,17 @@ export class MockBackend {
     }
 
     advanceMotion() {
-        // Climb and descend at the configured speed, like the real drone.
+        // Climb and translate at the configured speed, like the real drone.
+        const stepM = (this.speedCmS * TELEMETRY_INTERVAL_MS) / 1000 / 100;
+
+        const approach = (current, target) => {
+            if (Math.abs(target - current) <= stepM) return target;
+            return current + Math.sign(target - current) * stepM;
+        };
+
+        this.posM.x = approach(this.posM.x, this.targetPosM.x);
+        this.posM.z = approach(this.posM.z, this.targetPosM.z);
+
         const altitudeStep = (this.speedCmS * TELEMETRY_INTERVAL_MS) / 1000;
         if (this.altitudeCm < this.targetAltitudeCm) {
             this.altitudeCm = Math.min(this.targetAltitudeCm, this.altitudeCm + altitudeStep);
@@ -108,6 +121,10 @@ export class MockBackend {
             baro: Math.round(altitude / 10) + 12,
             bat: Math.max(10, Math.round(this.battery - (this.flightSeconds() / 60) * BATTERY_DRAIN_PERCENT_PER_MINUTE)),
             time: Math.round(this.flightSeconds()),
+            // Mirror-only fields: world position in meters relative to the
+            // takeoff spot (no such telemetry on the real Tello).
+            mx: this.posM.x,
+            mz: this.posM.z,
         };
         for (const listener of this.stateListeners) listener(this.state);
     }
@@ -147,6 +164,8 @@ export class MockBackend {
         if (method === 'emergency') {
             this.altitudeCm = 0;
             this.targetAltitudeCm = 0;
+            this.targetPosM.x = 0;
+            this.targetPosM.z = 0;
             this.flightActive = false;
             this.emitState();
             return droneOk('ok', false);
@@ -167,11 +186,37 @@ export class MockBackend {
 
         if (method in MOVE_COMMANDS) {
             const distance = Math.round(Number(args[0]) || 0);
-            if (MOVE_COMMANDS[method]) {
-                // Only up/down change the mock altitude; the UI reads ToF.
-                if (method === 'move_up') this.targetAltitudeCm += distance;
-                if (method === 'move_down') this.targetAltitudeCm = Math.max(0, this.targetAltitudeCm - distance);
+            const distanceM = distance / 100;
+            const vertical = MOVE_COMMANDS[method] === 1;
+
+            if (!vertical) {
+                // World-frame translation, using the same conventions as the
+                // simulator: forward is +Z rotated by heading, right is +X.
+                const yawRad = (this.targetYawDeg * Math.PI) / 180;
+                const forwardX = Math.sin(yawRad);
+                const forwardZ = Math.cos(yawRad);
+                const rightX = Math.cos(yawRad);
+                const rightZ = -Math.sin(yawRad);
+
+                if (method === 'move_forward') {
+                    this.targetPosM.x += forwardX * distanceM;
+                    this.targetPosM.z += forwardZ * distanceM;
+                } else if (method === 'move_back') {
+                    this.targetPosM.x -= forwardX * distanceM;
+                    this.targetPosM.z -= forwardZ * distanceM;
+                } else if (method === 'move_left') {
+                    this.targetPosM.x -= rightX * distanceM;
+                    this.targetPosM.z -= rightZ * distanceM;
+                } else if (method === 'move_right') {
+                    this.targetPosM.x += rightX * distanceM;
+                    this.targetPosM.z += rightZ * distanceM;
+                }
+            } else if (method === 'move_up') {
+                this.targetAltitudeCm += distance;
+            } else {
+                this.targetAltitudeCm = Math.max(0, this.targetAltitudeCm - distance);
             }
+
             await sleep(distance / this.speedCmS + MOVE_MARGIN_S);
             this.emitState();
             return droneOk('ok', this.flightActive);

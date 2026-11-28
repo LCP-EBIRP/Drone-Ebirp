@@ -60,11 +60,6 @@ export const droneState = {
 // physics. The physics state (pos, vel, quaternion) is never touched.
 export const telemetryMirror = {
     active: false,
-    altitudeCm: 0,
-    yawDeg: 0,
-    pitchDeg: 0,
-    rollDeg: 0,
-    battery: 100,
     speedMps: 0,
 };
 

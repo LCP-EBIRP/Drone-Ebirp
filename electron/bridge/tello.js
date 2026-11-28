@@ -91,6 +91,10 @@ export class TelloBackend {
         this.stateListeners = [];
         this.commandSocket = null;
         this.stateSocket = null;
+        // Mirror-only world position (meters from the takeoff spot), estimated
+        // by integrating the body-frame velocities — the Tello has no GPS.
+        this.posM = { x: 0, z: 0 };
+        this.lastStateAt = 0;
     }
 
     onState(listener) {
@@ -99,8 +103,20 @@ export class TelloBackend {
     }
 
     emitState(state) {
-        this.state = state;
-        for (const listener of this.stateListeners) listener(state);
+        const now = Date.now();
+        const dt = this.lastStateAt ? (now - this.lastStateAt) / 1000 : 0;
+        this.lastStateAt = now;
+        if (dt > 0 && dt < 1) {
+            const yawRad = ((state.yaw ?? 0) * Math.PI) / 180;
+            const forward = (state.vgx ?? 0) / 10; // dm/s -> m/s
+            const right = (state.vgy ?? 0) / 10;
+            const sin = Math.sin(yawRad);
+            const cos = Math.cos(yawRad);
+            this.posM.x += (forward * sin + right * cos) * dt;
+            this.posM.z += (forward * cos - right * sin) * dt;
+        }
+        this.state = { ...state, mx: this.posM.x, mz: this.posM.z };
+        for (const listener of this.stateListeners) listener(this.state);
     }
 
     async connect() {
@@ -336,6 +352,9 @@ export class TelloBackend {
         this.connected = false;
         this.flightActive = false;
         this.stateListeners = [];
+        this.posM.x = 0;
+        this.posM.z = 0;
+        this.lastStateAt = 0;
         this.closeSockets();
     }
 }
