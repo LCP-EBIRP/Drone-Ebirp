@@ -13,6 +13,10 @@ const ROTATE_SPEED_DEG_S = 45;
 const DEFAULT_SPEED_CM_S = 50;
 const HOVER_ALTITUDE_CM = 100;
 const BATTERY_DRAIN_PERCENT_PER_MINUTE = 2;
+// Same ceiling guard as the real Tello backend (see tello.js).
+const DEFAULT_MAX_ALTITUDE_CM = 250;
+const MIN_MAX_ALTITUDE_CM = 100;
+const MAX_MAX_ALTITUDE_CM = 1000;
 
 const MOVE_COMMANDS = {
     move_forward: 0,
@@ -55,6 +59,7 @@ export class MockBackend {
         this.posM = { x: 0, z: 0 };
         this.targetPosM = { x: 0, z: 0 };
         this.battery = 87;
+        this.maxAltitudeCm = DEFAULT_MAX_ALTITUDE_CM;
         this.state = null;
         this.stateListeners = [];
         this.telemetryTimer = null;
@@ -129,7 +134,13 @@ export class MockBackend {
         for (const listener of this.stateListeners) listener(this.state);
     }
 
-    async connect() {
+    async connect(options = {}) {
+        if (options.maxAltitudeCm !== undefined) {
+            const number = Math.round(Number(options.maxAltitudeCm));
+            if (Number.isFinite(number)) {
+                this.maxAltitudeCm = Math.min(MAX_MAX_ALTITUDE_CM, Math.max(MIN_MAX_ALTITUDE_CM, number));
+            }
+        }
         if (this.connected) return droneOk('ok', this.flightActive);
         this.connected = true;
         this.connectedAt = Date.now();
@@ -141,6 +152,19 @@ export class MockBackend {
     async send(method, args = []) {
         if (method === 'connect') {
             return this.connected ? droneOk('ok', this.flightActive) : this.connect();
+        }
+
+        if (method === 'end') {
+            if (!this.connected) return droneOk('ok', false);
+            if (this.flightActive) {
+                const landing = await this.send('land');
+                if (!landing.ok) return landing;
+            }
+            this.connected = false;
+            this.flightActive = false;
+            clearInterval(this.telemetryTimer);
+            this.telemetryTimer = null;
+            return droneOk('ok', false);
         }
 
         if (!this.connected) return droneFail('unconnected', this.flightActive);
@@ -212,6 +236,13 @@ export class MockBackend {
                     this.targetPosM.z += rightZ * distanceM;
                 }
             } else if (method === 'move_up') {
+                if (this.targetAltitudeCm + distance > this.maxAltitudeCm) {
+                    return droneFail('altitude_limit', this.flightActive, {
+                        altitude: this.targetAltitudeCm,
+                        requested: distance,
+                        maxAltitude: this.maxAltitudeCm,
+                    });
+                }
                 this.targetAltitudeCm += distance;
             } else {
                 this.targetAltitudeCm = Math.max(0, this.targetAltitudeCm - distance);

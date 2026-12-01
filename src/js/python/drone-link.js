@@ -16,7 +16,29 @@ const ERROR_TOAST_KEYS = {
     unconnected: 'python.drone.error.network',
     unknown: 'python.drone.error.failed',
     unavailable: 'python.drone.error.unavailable',
+    low_battery: 'python.drone.error.lowBattery',
+    takeoff_landed: 'python.drone.error.takeoffLanded',
+    airborne: 'python.drone.error.airborne',
+    altitude_limit: 'python.drone.error.altitudeLimit',
 };
+
+const WARNING_TOAST_KEYS = {
+    low_battery: 'python.drone.error.lowBatteryToast',
+    takeoff_landed: 'python.drone.error.takeoffLanded',
+    airborne: 'python.drone.error.airborne',
+    altitude_limit: 'python.drone.error.altitudeLimitToast',
+};
+
+const CEILING_STORAGE_KEY = 'aero.droneCeilingCm';
+const DEFAULT_CEILING_CM = 250;
+const MIN_CEILING_CM = 100;
+const MAX_CEILING_CM = 1000;
+
+function storedCeilingCm() {
+    const stored = Number(localStorage.getItem(CEILING_STORAGE_KEY));
+    if (!Number.isFinite(stored)) return DEFAULT_CEILING_CM;
+    return Math.min(MAX_CEILING_CM, Math.max(MIN_CEILING_CM, Math.round(stored)));
+}
 
 let droneButton = null;
 let statusElement = null;
@@ -26,6 +48,7 @@ let lastState = null;
 let unsubscribeState = null;
 let mockAvailable = false;
 let selectedType = 'tello';
+let selectedCeilingCm = storedCeilingCm();
 let lastMirrorSample = null;
 let mirrorSpeedMps = 0;
 let mirrorYawUnwrapped = null;
@@ -78,8 +101,8 @@ function desktopDrone() {
     return window.aeroDesktop?.drone || null;
 }
 
-function translateError(code) {
-    return t(ERROR_TOAST_KEYS[code] || 'python.drone.error.failed');
+function translateError(code, params = {}) {
+    return t(ERROR_TOAST_KEYS[code] || 'python.drone.error.failed', params);
 }
 
 // Drop-in replacement for executeTelloCommand while the real-drone mode is
@@ -93,14 +116,24 @@ export async function runRealDroneCommand(method, args = []) {
 
     let result;
     try {
-        result = method === 'connect' ? await drone.connect(selectedType) : await drone.send(method, args);
+        result = method === 'connect'
+            ? await drone.connect(selectedType, { maxAltitudeCm: selectedCeilingCm })
+            : await drone.send(method, args);
     } catch (error) {
         throw { code: 'drone_error', message: `${translateError('drone_error')} ${error?.message || ''}`.trim() };
     }
 
     if (!result?.ok) {
         const code = result?.code || 'drone_error';
-        throw { code, message: translateError(code) };
+        const params = {
+            battery: result?.battery,
+            min: result?.minBattery,
+            altitude: result?.altitude,
+            cm: result?.requested,
+            max: result?.maxAltitude,
+        };
+        if (WARNING_TOAST_KEYS[code]) showToast(WARNING_TOAST_KEYS[code], 'warning', params);
+        throw { code, message: translateError(code, params) };
     }
 
     if (typeof result.flightActive === 'boolean') {
@@ -133,43 +166,68 @@ export async function initDroneLinkUI() {
 }
 
 async function chooseAndEnable() {
-    let type = 'tello';
-    if (mockAvailable) {
-        type = await chooseBackendDialog();
-        if (!type) return;
-    }
-    enableDroneLink(type);
+    const setup = await showSetupDialog();
+    if (!setup) return;
+    selectedCeilingCm = setup.ceilingCm;
+    localStorage.setItem(CEILING_STORAGE_KEY, String(selectedCeilingCm));
+    enableDroneLink(setup.type);
 }
 
-function chooseBackendDialog() {
+function showSetupDialog() {
     return new Promise((resolve) => {
         const overlay = document.createElement('div');
         overlay.className = 'fixed inset-0 z-[60] flex items-center justify-center bg-black/50 pointer-events-auto';
-        overlay.innerHTML = `
-            <div class="glass-panel rounded-2xl p-5 max-w-sm mx-4" role="dialog" aria-modal="true" aria-label="${t('python.drone.backendTitle')}">
-                <h3 class="text-sm font-bold mb-3">${t('python.drone.backendTitle')}</h3>
-                <div class="flex flex-col gap-2">
+        const backendButtons = mockAvailable ? `
+                <div class="flex flex-col gap-2 mb-4">
                     <button data-type="tello" class="sub-card rounded-xl px-3 py-2 text-xs font-semibold text-left hover:opacity-80 transition-all">${t('python.drone.backend.tello')}</button>
                     <button data-type="mock" class="sub-card rounded-xl px-3 py-2 text-xs font-semibold text-left hover:opacity-80 transition-all">${t('python.drone.backend.mock')}</button>
-                </div>
-                <div class="flex justify-end mt-3">
+                </div>` : '';
+        overlay.innerHTML = `
+            <div class="glass-panel rounded-2xl p-5 max-w-sm mx-4" role="dialog" aria-modal="true" aria-label="${t('python.drone.setupTitle')}">
+                <h3 class="text-sm font-bold mb-3">${t('python.drone.setupTitle')}</h3>
+                ${backendButtons}
+                <label class="block text-xs font-semibold mb-1" for="drone-ceiling-input">${t('python.drone.ceilingLabel')}</label>
+                <input id="drone-ceiling-input" type="number" min="${MIN_CEILING_CM}" max="${MAX_CEILING_CM}" step="10"
+                    value="${selectedCeilingCm}"
+                    class="sub-card w-full rounded-xl px-3 py-2 text-xs font-semibold">
+                <p class="text-xs theme-muted-text mt-1 mb-4">${t('python.drone.ceilingHint')}</p>
+                <div class="flex justify-end gap-2">
                     <button data-cancel class="text-xs font-semibold theme-muted-text hover:opacity-80 transition-all">${t('python.drone.confirmCancel')}</button>
+                    <button data-start class="rounded-xl px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow transition-all">${t('python.drone.setupStart')}</button>
                 </div>
             </div>`;
 
-        const cleanup = (type) => {
+        let type = mockAvailable ? null : 'tello';
+        const input = overlay.querySelector('#drone-ceiling-input');
+
+        const cleanup = (result) => {
             overlay.remove();
-            resolve(type);
+            resolve(result);
         };
 
-        overlay.querySelector('[data-type="tello"]').addEventListener('click', () => cleanup('tello'));
-        overlay.querySelector('[data-type="mock"]').addEventListener('click', () => cleanup('mock'));
+        const readCeiling = () => {
+            const value = Math.round(Number(input.value));
+            if (!Number.isFinite(value)) return selectedCeilingCm;
+            return Math.min(MAX_CEILING_CM, Math.max(MIN_CEILING_CM, value));
+        };
+
+        if (mockAvailable) {
+            overlay.querySelectorAll('[data-type]').forEach((button) => {
+                button.addEventListener('click', () => { type = button.dataset.type; });
+            });
+        }
+        overlay.querySelector('[data-start]').addEventListener('click', () => {
+            if (!type) type = 'tello';
+            cleanup({ type, ceilingCm: readCeiling() });
+        });
         overlay.querySelector('[data-cancel]').addEventListener('click', () => cleanup(null));
         overlay.addEventListener('click', (event) => {
             if (event.target === overlay) cleanup(null);
         });
 
         document.body.appendChild(overlay);
+        input.focus();
+        input.select();
     });
 }
 
@@ -183,7 +241,7 @@ async function enableDroneLink(type = 'tello') {
     telemetryMirror.active = true;
     updateDroneLinkUI('connecting');
 
-    const result = await drone.connect(type);
+    const result = await drone.connect(type, { maxAltitudeCm: selectedCeilingCm });
     if (!result?.ok) {
         active = false;
         updateDroneLinkUI('off');
