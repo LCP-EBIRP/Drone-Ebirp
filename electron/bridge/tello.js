@@ -48,6 +48,14 @@ const HOVER_HEIGHT_CM = 100;
 // "airborne" only costs an extra land command.
 const AIRBORNE_HEIGHT = 5;
 const AIRBORNE_TOF_CM = 30;
+// A climb only counts as a completed take-off once the altitude holds steady:
+// the flight controller rejects stick commands ('error not joystick') until it
+// has settled into a hover, a few seconds after leaving the ground.
+const HOVER_STABLE_TOF_CM = 10;
+const HOVER_STABLE_MS = 1500;
+// A rejected stick command ('error not joystick') was not executed, so one
+// delayed retry is safe.
+const STICK_RETRY_DELAY_MS = 2000;
 // The SDK drops commands sent back to back (djitellopy waits 0.1 s between them).
 const COMMAND_GAP_MS = 100;
 // Fast probes: a dead link must be detected in seconds, not quarter-minutes.
@@ -119,6 +127,11 @@ const isNumericReply = (reply) => /^-?\d+(\.\d+)?$/.test(reply);
 // Binary packets (seen on the command port during failed sessions) decode to
 // non-printable text and must never be taken as a reply.
 const isPrintableReply = (reply) => /^[\x20-\x7e]+$/.test(reply);
+// The flight controller rejects stick commands while it is still settling
+// after take-off; the reply is 'error not joystick' and nothing executed.
+const isNotJoystick = (result) => !result.ok
+    && result.code === 'drone_error'
+    && /not\s*joystick/i.test(result.reply || '');
 
 function hasDroneSubnet() {
     return Object.values(os.networkInterfaces())
@@ -437,6 +450,15 @@ export class TelloBackend {
         return this.transmit(text, { retries: 0, timeout });
     }
 
+    // A stick command sent while the drone is still settling is rejected with
+    // 'error not joystick' and nothing executes, so one delayed retry is safe.
+    async retryNotJoystick(result, run) {
+        if (!isNotJoystick(result)) return result;
+        this.emitEvent('command:retrying');
+        await sleep(STICK_RETRY_DELAY_MS / 1000);
+        return run();
+    }
+
     sendWithoutReply(text) {
         const socket = this.ensureCommandSocket();
         if (!socket) return;
@@ -502,7 +524,11 @@ export class TelloBackend {
                 }
             }
             const seconds = distance / this.speedCmS;
-            const result = await this.flightCommand(`${MOVE_COMMANDS[method]} ${distance}`, flightTimeout(seconds));
+            let result = await this.flightCommand(`${MOVE_COMMANDS[method]} ${distance}`, flightTimeout(seconds));
+            result = await this.retryNotJoystick(result, () => this.flightCommand(
+                `${MOVE_COMMANDS[method]} ${distance}`,
+                flightTimeout(seconds)
+            ));
             if (!result.ok) return this.withFlight(result);
             await sleep(seconds + MOVE_MARGIN_S);
             return droneOk('ok', this.flightActive);
@@ -511,7 +537,11 @@ export class TelloBackend {
         if (ROTATE_COMMANDS[method]) {
             const degrees = Math.round(Number(args[0]) || 0);
             const seconds = degrees / ROTATE_SPEED_DEG_S;
-            const result = await this.flightCommand(`${ROTATE_COMMANDS[method]} ${degrees}`, flightTimeout(seconds));
+            let result = await this.flightCommand(`${ROTATE_COMMANDS[method]} ${degrees}`, flightTimeout(seconds));
+            result = await this.retryNotJoystick(result, () => this.flightCommand(
+                `${ROTATE_COMMANDS[method]} ${degrees}`,
+                flightTimeout(seconds)
+            ));
             if (!result.ok) return this.withFlight(result);
             await sleep(seconds + MOVE_MARGIN_S);
             return droneOk('ok', this.flightActive);
@@ -614,12 +644,28 @@ export class TelloBackend {
     }
 
     // Take-off completes only when the height sensor sees the drone in the
-    // air. Resolving on the ack alone lets scripts send moves while the drone
-    // is still on the ground (or fails a drone that lifted after a lost ack).
+    // air AND holding a steady altitude. Confirming on the first centimetres
+    // lets scripts send stick commands while the flight controller is still
+    // stabilising, which the Tello rejects with 'error not joystick'.
     async waitUntilAirborne(timeoutMs = TAKEOFF_CONFIRM_TIMEOUT_MS) {
         const deadline = Date.now() + timeoutMs;
+        let anchorTof = null;
+        let stableSince = 0;
         while (Date.now() < deadline) {
-            if (this.state && (this.state.tof ?? 0) >= AIRBORNE_TOF_CM) return true;
+            const tof = this.state?.tof;
+            if (typeof tof === 'number' && tof >= AIRBORNE_TOF_CM) {
+                if (anchorTof === null || Math.abs(tof - anchorTof) > HOVER_STABLE_TOF_CM) {
+                    // First sample above the ground, or still climbing: restart
+                    // the hold-steady window at the new altitude.
+                    anchorTof = tof;
+                    stableSince = Date.now();
+                } else if (Date.now() - stableSince >= HOVER_STABLE_MS) {
+                    return true;
+                }
+            } else {
+                anchorTof = null;
+                stableSince = 0;
+            }
             await sleep(0.2);
         }
         return false;

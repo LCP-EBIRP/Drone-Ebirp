@@ -25,6 +25,13 @@ const ERROR_TOAST_KEYS = {
     altitude_limit: 'python.drone.error.altitudeLimit',
 };
 
+// Known Tello error replies that deserve an actionable hint instead of the
+// generic "the drone rejected the command".
+const REPLY_HINT_KEYS = [
+    [/not\s*joystick/i, 'python.drone.error.notJoystick'],
+    [/motor\s*stop/i, 'python.drone.error.motorStop'],
+];
+
 const WARNING_TOAST_KEYS = {
     low_battery: 'python.drone.error.lowBatteryToast',
     takeoff_landed: 'python.drone.error.takeoffLanded',
@@ -159,10 +166,14 @@ export async function runRealDroneCommand(method, args = []) {
             max: result?.maxAltitude,
         };
         if (WARNING_TOAST_KEYS[code]) showToast(WARNING_TOAST_KEYS[code], 'warning', params);
-        // The raw drone reply ('error', a timeout, …) makes the refusal
-        // diagnosable from the Python console.
-        const reply = result?.reply ? ` (${result.reply})` : '';
-        throw { code, message: `${translateError(code, params)}${reply}` };
+        // The raw drone reply ('error not joystick', …) makes the refusal
+        // diagnosable from the Python console, and known replies get a
+        // specific hint instead of the generic rejection message.
+        const rawReply = result?.reply ? String(result.reply) : '';
+        const replyDetail = rawReply ? ` (${rawReply})` : '';
+        const hintKey = REPLY_HINT_KEYS.find(([pattern]) => pattern.test(rawReply))?.[1];
+        const hint = hintKey ? ` ${t(hintKey)}` : '';
+        throw { code, message: `${translateError(code, params)}${replyDetail}${hint}` };
     }
 
     // A successful command is proof the link is alive again.
@@ -312,6 +323,10 @@ function handleLinkEvent(event) {
         case 'link:busy':
             linkBusy = true;
             appendConsole(t('python.drone.console.linkBusy'));
+            break;
+        case 'command:retrying':
+            linkBusy = true;
+            appendConsole(t('python.drone.console.commandRetrying'));
             break;
         case 'recovering':
             commandPhase = null;

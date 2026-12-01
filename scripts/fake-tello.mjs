@@ -45,6 +45,7 @@ const state = {
     takeoffAckLost: false,
     neverLift: false,
     liftDelayMs: 0,
+    notJoystick: false,
     heightCm: 0,
     targetHeightCm: 0,
     battery: 85,
@@ -83,6 +84,7 @@ function handleToggle(text) {
     if (text === 'test_takeoff_ack_ok') { state.takeoffAckLost = false; return true; }
     if (text === 'test_never_lift') { state.neverLift = true; return true; }
     if (text === 'test_always_lift') { state.neverLift = false; return true; }
+    if (text === 'test_not_joystick') { state.notJoystick = true; return true; }
     if (text.startsWith('test_lift_delay ')) {
         state.liftDelayMs = Math.max(0, Number(text.split(' ')[1]) || 0);
         return true;
@@ -126,6 +128,17 @@ function handleCommand(text, rinfo) {
         }
         if (text === 'emergency') {
             state.targetHeightCm = 0;
+            reply('ok', rinfo);
+            return;
+        }
+        if (/^(cw|ccw)\b/.test(text)) {
+            if (state.notJoystick) {
+                // One-shot: the retry accepts the command, like a drone that
+                // finished settling a moment later.
+                state.notJoystick = false;
+                reply('error not joystick', rinfo);
+                return;
+            }
             reply('ok', rinfo);
             return;
         }
