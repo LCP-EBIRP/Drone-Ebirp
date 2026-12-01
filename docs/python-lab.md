@@ -2,7 +2,7 @@
 
 # Guia do Professor — Laboratório Python
 
-Este guia acompanha o **AERO-LAB 0.2.0** (web AERO-SIM 1.11.0) e o modo **Python Code**. O objetivo é usar o simulador para ensinar programação com Python, drones e objetivos concretos — na simulação ou num drone real.
+Este guia acompanha o **AERO-LAB 0.2.1** (web AERO-SIM 1.11.0) e o modo **Python Code**. O objetivo é usar o simulador para ensinar programação com Python, drones e objetivos concretos — na simulação ou num drone real.
 
 ## 1. O que os alunos aprendem
 

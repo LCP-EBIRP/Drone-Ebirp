@@ -2,7 +2,7 @@
 
 # Teacher's Guide — Python Lab
 
-This guide accompanies **AERO-LAB 0.2.0** (web AERO-SIM 1.11.0) and the **Python Code** mode. The goal is to teach Python programming with drones and concrete objectives — in the simulator or on a real drone.
+This guide accompanies **AERO-LAB 0.2.1** (web AERO-SIM 1.11.0) and the **Python Code** mode. The goal is to teach Python programming with drones and concrete objectives — in the simulator or on a real drone.
 
 ## 1. What students learn
 
