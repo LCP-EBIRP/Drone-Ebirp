@@ -5,7 +5,6 @@ import { refreshFlightStatus } from '../ui/flight-status.js';
 import {
     clearPythonDiagnostic,
     ensurePythonLab,
-    expandPythonConsole,
     getPythonCode,
     hidePythonFlightView,
     refreshPythonLab,
@@ -22,6 +21,7 @@ import {
     TelloCommandError,
     updateTelloCommand,
 } from './commands.js';
+import { appendConsole, clearConsole, hasDefaultConsoleText, setDefaultConsoleText } from './console.js';
 import { describePythonError } from './errors.js';
 import { confirmRealFlight, initDroneLinkUI, isDroneLinkActive, isRealFlightActive, runRealDroneCommand } from './drone-link.js';
 import { initMissionUI, refreshMissionUI, updateMission } from './mission.js';
@@ -38,57 +38,20 @@ let starting = false;
 let startGeneration = 0;
 let autoLanding = false;
 let hardStopTimer = null;
-let consoleShowsDefaultMessage = true;
 
 function supportsJspi() {
     return typeof WebAssembly === 'object'
         && ('Suspending' in WebAssembly || 'Suspender' in WebAssembly);
 }
 
-function getConsole() {
-    return document.getElementById('python-console');
-}
-
 function setDefaultConsoleMessage() {
-    const consoleEl = getConsole();
-    if (!consoleEl) return;
-
-    consoleEl.textContent = t(controlState.pythonRuntimeAvailable
+    setDefaultConsoleText(t(controlState.pythonRuntimeAvailable
         ? 'python.consoleReady'
-        : 'python.consoleUnsupported');
-    consoleEl.classList.remove('python-console-error');
-    consoleShowsDefaultMessage = true;
-}
-
-function clearConsole() {
-    const consoleEl = getConsole();
-    if (!consoleEl) return;
-    consoleEl.textContent = '';
-    consoleEl.classList.remove('python-console-error');
-    consoleShowsDefaultMessage = false;
+        : 'python.consoleUnsupported'));
 }
 
 export function clearPythonConsole() {
     clearConsole();
-}
-
-function appendConsole(text, { error = false } = {}) {
-    const consoleEl = getConsole();
-    if (!consoleEl || !text) return;
-
-    if (error) expandPythonConsole();
-
-    if (consoleShowsDefaultMessage) {
-        consoleEl.textContent = '';
-        consoleShowsDefaultMessage = false;
-    }
-
-    consoleEl.classList.toggle('python-console-error', error);
-    consoleEl.textContent += `${text.replace(/\s+$/, '')}\n`;
-    if (consoleEl.textContent.length > 12000) {
-        consoleEl.textContent = consoleEl.textContent.slice(-12000);
-    }
-    consoleEl.scrollTop = consoleEl.scrollHeight;
 }
 
 function setRuntimeStatus(status) {
@@ -535,7 +498,7 @@ export function refreshPythonUI() {
     updateStatusText();
     refreshPythonLab();
     refreshMissionUI();
-    if (consoleShowsDefaultMessage) {
+    if (hasDefaultConsoleText()) {
         setDefaultConsoleMessage();
     }
     setRunButtonState();

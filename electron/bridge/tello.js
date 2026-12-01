@@ -5,9 +5,12 @@
 //
 // Flight commands (takeoff, land, emergency, moves, rotations) are never
 // retransmitted: a late reply does not mean the command failed, and a repeated
-// takeoff reaches the drone as a second command. After a timed-out command the
-// drone is checked through its telemetry, and a stale reply is skipped before
-// the next command. Commands run one at a time, in order.
+// takeoff reaches the drone as a second command. Take-off is special: its ack
+// is only an early refusal signal, while the height sensor confirms the drone
+// actually climbed — the drone can answer 'ok' late (or lose the reply) and
+// still take off. After a timed-out command the drone is checked through its
+// telemetry, and a stale reply is skipped before the next command. Commands
+// run one at a time, in order.
 //
 // Simulator scripts do not sleep between moves, so movement commands resolve
 // only after the estimated flight duration, keeping the same timing the
@@ -28,7 +31,6 @@ const FLIGHT_TIMEOUT_MS = 20000;
 const FLIGHT_TIMEOUT_MARGIN_MS = 10000;
 const RETRIES = 2;
 const MOVE_MARGIN_S = 1.0;
-const TAKEOFF_DURATION_S = 5.0;
 const LAND_DURATION_S = 4.0;
 const LANDED_CHECK_MS = 5000;
 const STATE_WAIT_MS = 1500;
@@ -57,6 +59,15 @@ const BIND_RETRY_DELAY_MS = 500;
 // Keeps the command session warm while scripts idle and feeds the automatic
 // recovery when the drone goes silent.
 const KEEPALIVE_INTERVAL_MS = 10000;
+// Take-off is confirmed by telemetry, not by the ack: the drone can answer
+// 'ok' late (or lose the reply) and still climb. The ack is only used to
+// detect an explicit refusal quickly.
+const TAKEOFF_ACK_TIMEOUT_MS = 5000;
+const TAKEOFF_CONFIRM_TIMEOUT_MS = 15000;
+const TAKEOFF_RETRY_DELAY_MS = 1500;
+// State packets arrive ~5x per second; older telemetry means the drone
+// itself went quiet (as opposed to being busy on the command port).
+const TELEMETRY_FRESH_MS = 2500;
 
 const MOVE_COMMANDS = {
     move_forward: 'forward',
@@ -292,8 +303,15 @@ export class TelloBackend {
 
     // Sends one command and waits for an accepted reply. Retransmits only when
     // the caller allows it (queries and the handshake). On final timeout the
-    // command is marked stale so the next command re-synchronises first.
-    sendAndWait(text, { retries = RETRIES, timeout = RESPONSE_TIMEOUT_MS, accept = isPrintableReply } = {}) {
+    // command is marked stale so the next command re-synchronises first —
+    // background probes pass markStale: false so a single lost keepalive does
+    // not poison the session.
+    sendAndWait(text, {
+        retries = RETRIES,
+        timeout = RESPONSE_TIMEOUT_MS,
+        accept = isPrintableReply,
+        markStale = true,
+    } = {}) {
         return new Promise((resolve) => {
             const socket = this.ensureCommandSocket();
             if (!socket) {
@@ -328,7 +346,7 @@ export class TelloBackend {
                         attempt(remaining - 1);
                         return;
                     }
-                    this.staleReply = true;
+                    if (markStale) this.staleReply = true;
                     resolve({ ok: false, code: 'timeout' });
                 }, timeout);
 
@@ -378,15 +396,27 @@ export class TelloBackend {
         return result.ok;
     }
 
-    // A silent drone often ignores single commands but answers a fresh
-    // handshake. Try one automatic re-connect; if it also fails, drop the
-    // session so later commands fail fast ('unconnected') instead of paying
-    // a timeout on every call.
+    // Recovers the command stream without tearing down a healthy session.
+    // Order matters: a busy drone keeps sending telemetry, so a full
+    // re-handshake would be dropped and would make the link look dead.
     async recoverLink() {
         if (this.reviving) return false;
         this.reviving = true;
-        this.emitEvent('recovering');
         try {
+            if (await this.resync()) {
+                this.emitEvent('recovered');
+                return true;
+            }
+            // Telemetry still flowing: the drone is slow, not gone. Keep the
+            // session and let the command retry; staleReply stays set so the
+            // next dispatch probes again before trusting replies.
+            if (this.telemetryFresh()) {
+                this.emitEvent('link:busy');
+                return true;
+            }
+            // Genuinely silent: one fresh handshake, then drop the session so
+            // later commands fail fast instead of paying a timeout each.
+            this.emitEvent('recovering');
             const result = await this.openSession();
             if (result.ok) {
                 this.staleReply = false;
@@ -402,8 +432,8 @@ export class TelloBackend {
     }
 
     // Flight command: one attempt only, with a timeout that fits its duration.
+    // Link recovery runs once per dispatch (see send), before the command.
     async flightCommand(text, timeout = FLIGHT_TIMEOUT_MS) {
-        if (this.staleReply && !(await this.recoverLink())) return { ok: false, code: 'timeout' };
         return this.transmit(text, { retries: 0, timeout });
     }
 
@@ -508,6 +538,10 @@ export class TelloBackend {
     }
 
     async takeoff() {
+        // The battery gate needs telemetry: give the state socket a moment
+        // instead of firing a slow battery? query.
+        if (!this.state) await this.waitForState();
+
         const battery = await this.readStateValue(STATE_GETTERS.get_battery);
         if (!battery.ok) return battery;
         if (battery.value < MIN_TAKEOFF_BATTERY) {
@@ -517,34 +551,78 @@ export class TelloBackend {
             });
         }
 
-        const result = await this.flightCommand('takeoff');
-        if (!result.ok) return this.recoverFailedTakeoff(result);
+        this.emitEvent('takeoff:requested');
 
-        this.flightActive = true;
-        await sleep(TAKEOFF_DURATION_S);
-        return droneOk('ok', true);
+        // The ack is only an early refusal signal; telemetry is the truth.
+        let ack = await this.transmit('takeoff', {
+            retries: 0,
+            timeout: TAKEOFF_ACK_TIMEOUT_MS,
+        });
+        const refused = () => !ack.ok && ack.code === 'drone_error';
+
+        if (refused()) {
+            this.emitEvent('takeoff:refused');
+            return droneFail('takeoff_refused', this.flightActive);
+        }
+
+        this.emitEvent('takeoff:waiting');
+        if (await this.waitUntilAirborne()) {
+            this.flightActive = true;
+            this.emitEvent('takeoff:confirmed');
+            return droneOk('ok', true);
+        }
+
+        // Still grounded with no ack: retransmit once. Repeating take-off is
+        // harmless only while telemetry confirms the drone never left the
+        // ground, which is checked before sending.
+        if (!ack.ok) {
+            await sleep(TAKEOFF_RETRY_DELAY_MS / 1000);
+            if (this.telemetryFresh() && !this.looksAirborne()) {
+                this.emitEvent('takeoff:retrying');
+                ack = await this.transmit('takeoff', {
+                    retries: 0,
+                    timeout: TAKEOFF_ACK_TIMEOUT_MS,
+                });
+                if (refused()) {
+                    this.emitEvent('takeoff:refused');
+                    return droneFail('takeoff_refused', this.flightActive);
+                }
+                if (await this.waitUntilAirborne()) {
+                    this.flightActive = true;
+                    this.emitEvent('takeoff:confirmed');
+                    return droneOk('ok', true);
+                }
+            }
+        }
+
+        // A lift just outside the confirmation window must not be reported as
+        // a failure and then leave the drone flying unsupervised.
+        if (this.state && (this.state.tof ?? 0) >= AIRBORNE_TOF_CM) {
+            this.flightActive = true;
+            this.emitEvent('takeoff:confirmed');
+            return droneOk('ok', true);
+        }
+
+        this.emitEvent('takeoff:failed');
+        return droneFail('takeoff_failed', this.flightActive);
     }
 
-    // A takeoff can fail on the host side while the drone is already climbing.
-    // The telemetry decides: only a confirmed airborne drone is auto-landed
-    // here — landing a drone that never left the ground wedges the SDK and
-    // starts the phantom "airborne" loop.
-    async recoverFailedTakeoff(result) {
-        if (!this.state) return this.withFlight(result);
-        if (!this.looksAirborne()) return this.withFlight(result);
+    // State packets arrive ~5x per second: fresh telemetry means the drone is
+    // alive even when its command port is momentarily busy.
+    telemetryFresh(maxAgeMs = TELEMETRY_FRESH_MS) {
+        return this.lastStateAt > 0 && Date.now() - this.lastStateAt < maxAgeMs;
+    }
 
-        const landing = await this.land();
-        if (landing.ok && (await this.waitUntilGrounded())) {
-            return droneFail('takeoff_landed', false);
+    // Take-off completes only when the height sensor sees the drone in the
+    // air. Resolving on the ack alone lets scripts send moves while the drone
+    // is still on the ground (or fails a drone that lifted after a lost ack).
+    async waitUntilAirborne(timeoutMs = TAKEOFF_CONFIRM_TIMEOUT_MS) {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+            if (this.state && (this.state.tof ?? 0) >= AIRBORNE_TOF_CM) return true;
+            await sleep(0.2);
         }
-        // A refused land while telemetry says grounded means the drone never
-        // left the ground: do not mark the session as flying on a guess.
-        if (!landing.ok && landing.code === 'drone_error' && !this.looksAirborne()) {
-            this.flightActive = false;
-            return droneFail('takeoff_refused', false);
-        }
-        this.flightActive = true;
-        return droneFail('airborne', true);
+        return false;
     }
 
     async land() {
@@ -685,6 +763,7 @@ export class TelloBackend {
                 accept: isNumericReply,
                 retries: 0,
                 timeout: RESYNC_TIMEOUT_MS,
+                markStale: false,
             })).catch(() => {});
         }, KEEPALIVE_INTERVAL_MS);
     }

@@ -737,7 +737,7 @@ In the desktop application, the **Real drone** button on the Python Lab toolbar 
 - When the mode is enabled, the dialog asks for the **maximum room height** (250 cm by default, 100–1000 cm). Climbs beyond that value are blocked before reaching the drone, with a clear message in the console and an on-screen warning.
 - Take-off is **blocked** when the battery is below 20 %, with the percentage shown in the message.
 - The Python Lab levels fly below 250 cm; the **Free flight** levels marked as "simulation only" are large arenas, not meant for a real classroom.
-- The drone answers `takeoff` only after stabilising (it can take about 7 s) and hovers about **60 cm** above the ground (the simulation uses 100 cm). Confirm the height with `get_height()`.
+- `takeoff()` only finishes when telemetry confirms the drone climbed — the drone can take about 7 s to stabilise, and the app shows the state in the status line and console ("taking off…", "waiting for the drone to climb…", "take-off confirmed"). Once airborne, it hovers about **60 cm** above the ground (the simulation uses 100 cm). `get_height()` returns the height in centimetres.
 
 ### Outside the lab: tips for the real djitellopy library
 

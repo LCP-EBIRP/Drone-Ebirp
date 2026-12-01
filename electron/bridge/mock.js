@@ -122,8 +122,10 @@ export class MockBackend {
             templ: 42,
             temph: 45,
             tof: altitude,
-            h: Math.round(altitude / 10),
-            baro: Math.round(altitude / 10) + 12,
+            // Same units as the real Tello state packet: height in cm,
+            // barometer in metres.
+            h: altitude,
+            baro: altitude / 100 + 12,
             bat: Math.max(10, Math.round(this.battery - (this.flightSeconds() / 60) * BATTERY_DRAIN_PERCENT_PER_MINUTE)),
             time: Math.round(this.flightSeconds()),
             // Mirror-only fields: world position in meters relative to the
@@ -263,7 +265,13 @@ export class MockBackend {
 
         if (STATE_GETTERS[method]) {
             this.emitState();
-            return droneOk(this.state[STATE_GETTERS[method]], this.flightActive);
+            const key = STATE_GETTERS[method];
+            // The barometer travels in metres (like the Tello state packet)
+            // but the simulator API speaks centimetres.
+            const value = key === 'baro'
+                ? Math.round(this.state.baro * 100)
+                : this.state[key];
+            return droneOk(value, this.flightActive);
         }
 
         return droneFail('unknown', this.flightActive);

@@ -7,6 +7,7 @@ import { showToast } from '../core/toast.js';
 import { telemetryMirror } from '../core/state.js';
 import { pushMirrorSample } from '../scene/telemetry-mirror.js';
 import { t } from '../i18n/index.js';
+import { appendConsole } from './console.js';
 
 const ERROR_TOAST_KEYS = {
     network: 'python.drone.error.network',
@@ -19,6 +20,7 @@ const ERROR_TOAST_KEYS = {
     low_battery: 'python.drone.error.lowBattery',
     takeoff_landed: 'python.drone.error.takeoffLanded',
     takeoff_refused: 'python.drone.error.takeoffRefused',
+    takeoff_failed: 'python.drone.error.takeoffFailed',
     airborne: 'python.drone.error.airborne',
     altitude_limit: 'python.drone.error.altitudeLimit',
 };
@@ -53,10 +55,14 @@ let lastState = null;
 let unsubscribeState = null;
 let unsubscribeEvents = null;
 // Token that cancels a running automatic reconnect when the user turns the
-// link off, plus the flag that keeps the degraded status visible while the
-// backend re-handshakes.
+// link off, plus the flags that keep the degraded status visible while the
+// backend re-handshakes. commandPhase shows the current command ("a descolar…")
+// until the backend reports its outcome.
 let reconnectToken = 0;
 let linkDegraded = false;
+let linkLost = false;
+let linkBusy = false;
+let commandPhase = null;
 let mockAvailable = false;
 let selectedType = 'tello';
 let selectedCeilingCm = storedCeilingCm();
@@ -161,6 +167,8 @@ export async function runRealDroneCommand(method, args = []) {
 
     // A successful command is proof the link is alive again.
     linkDegraded = false;
+    linkLost = false;
+    linkBusy = false;
     updateDroneLinkUI();
     return result.value;
 }
@@ -272,23 +280,59 @@ async function connectWithRetries(type) {
     return last;
 }
 
-// Backend link events: keep the degraded status visible while the backend
-// re-handshakes, and clear it when the session is alive again.
+// Backend link events: command progress in the status line and console, plus
+// the degraded-state flags. The backend owns the truth; the UI only reports it.
 function handleLinkEvent(event) {
-    if (event?.type === 'recovering') {
-        linkDegraded = true;
-        updateDroneLinkUI();
-        return;
+    switch (event?.type) {
+        case 'takeoff:requested':
+            commandPhase = 'takingOff';
+            appendConsole(t('python.drone.console.takingOff'));
+            break;
+        case 'takeoff:waiting':
+            commandPhase = 'waitingAltitude';
+            appendConsole(t('python.drone.console.waitingAltitude'));
+            break;
+        case 'takeoff:retrying':
+            commandPhase = 'takingOffRetry';
+            appendConsole(t('python.drone.console.takingOffRetry'));
+            break;
+        case 'takeoff:confirmed':
+            commandPhase = null;
+            linkBusy = false;
+            appendConsole(t('python.drone.console.takeoffConfirmed'));
+            break;
+        case 'takeoff:refused':
+            commandPhase = null;
+            appendConsole(t('python.drone.error.takeoffRefused'), { error: true });
+            break;
+        case 'takeoff:failed':
+            commandPhase = null;
+            appendConsole(t('python.drone.error.takeoffFailed'), { error: true });
+            break;
+        case 'link:busy':
+            linkBusy = true;
+            appendConsole(t('python.drone.console.linkBusy'));
+            break;
+        case 'recovering':
+            commandPhase = null;
+            linkBusy = false;
+            linkLost = false;
+            linkDegraded = true;
+            break;
+        case 'lost':
+            commandPhase = null;
+            linkBusy = false;
+            linkLost = true;
+            break;
+        case 'recovered':
+            linkBusy = false;
+            linkLost = false;
+            linkDegraded = false;
+            break;
+        default:
+            return;
     }
-    if (event?.type === 'lost') {
-        linkDegraded = true;
-        updateDroneLinkUI('lost');
-        return;
-    }
-    if (event?.type === 'recovered') {
-        linkDegraded = false;
-        updateDroneLinkUI();
-    }
+    updateDroneLinkUI();
 }
 
 async function enableDroneLink(type = 'tello') {
@@ -299,6 +343,9 @@ async function enableDroneLink(type = 'tello') {
     active = true;
     realFlightActive = false;
     linkDegraded = false;
+    linkLost = false;
+    linkBusy = false;
+    commandPhase = null;
     telemetryMirror.active = true;
     updateDroneLinkUI('connecting');
 
@@ -335,6 +382,9 @@ async function disableDroneLink() {
     // Cancels a running automatic reconnect.
     reconnectToken += 1;
     linkDegraded = false;
+    linkLost = false;
+    linkBusy = false;
+    commandPhase = null;
 
     // Never leave the physical drone flying because the mode was turned off.
     if (drone && realFlightActive) {
@@ -411,13 +461,29 @@ function updateDroneLinkUI(phase, { attempt = 0 } = {}) {
         statusElement.textContent = t('python.drone.status.retrying', { attempt });
         return;
     }
-    if (phase === 'lost') {
+
+    if (linkLost) {
         statusElement.textContent = t('python.drone.status.lost');
         return;
     }
-
     if (linkDegraded) {
         statusElement.textContent = t('python.drone.status.recovering');
+        return;
+    }
+    if (commandPhase === 'takingOff') {
+        statusElement.textContent = t('python.drone.status.takingOff');
+        return;
+    }
+    if (commandPhase === 'waitingAltitude') {
+        statusElement.textContent = t('python.drone.status.waitingAltitude');
+        return;
+    }
+    if (commandPhase === 'takingOffRetry') {
+        statusElement.textContent = t('python.drone.status.takingOffRetry');
+        return;
+    }
+    if (linkBusy) {
+        statusElement.textContent = t('python.drone.status.busy');
         return;
     }
 

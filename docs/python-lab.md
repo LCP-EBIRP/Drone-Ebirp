@@ -737,7 +737,7 @@ Na aplicação desktop, o botão **Drone real** na barra do Python Lab liga o mo
 - Ao ativar o modo, o diálogo pede a **altura máxima da sala** (250 cm por omissão, 100–1000 cm). Subidas que ultrapassem esse valor são bloqueadas antes de chegar ao drone, com mensagem clara na consola e um aviso no ecrã.
 - O take-off é **bloqueado** se a bateria estiver abaixo de 20 %, com a percentagem na mensagem.
 - Os níveis do Python Lab voam a menos de 250 cm de altura; os níveis de **Voo livre** marcados como "só simulação" são arenas grandes, não pensadas para uma sala real.
-- O drone responde ao `takeoff` só depois de estabilizar (pode demorar cerca de 7 s) e paira a cerca de **60 cm** do chão (a simulação usa 100 cm). Confirme a altura com `get_height()`.
+- O `takeoff()` só termina quando a telemetria confirma que o drone subiu — o drone pode demorar cerca de 7 s a estabilizar e o app mostra o estado no rodapé e na consola ("a descolar…", "à espera de que o drone suba…", "descolagem confirmada"). Depois de subir, paira a cerca de **60 cm** do chão (a simulação usa 100 cm). `get_height()` devolve a altura em centímetros.
 
 ### Fora do laboratório: dicas para a djitellopy real
 
