@@ -4,7 +4,15 @@
 
 The AERO-SIM drone lab: the same application, now as an **offline desktop app** — for manual training and for learning Python programming, including sending code to a **real drone**.
 
-**Current version: 0.1.1**
+**Current version: 0.2.0**
+
+**New in 0.2.0 — reliable real-drone flights and room-scale missions**
+
+- Rebuilt real Tello link: commands now leave from port 8889 (the port the drone answers), telemetry on port 8890, a clean session per run, no flight-command retransmission and re-sync after timeouts. The real drone flew and landed across consecutive runs without restarting the app.
+- **Configurable room ceiling**: the Real drone dialog asks for the maximum room height (250 cm default) and blocks climbs above it before reaching the drone; take-off is blocked below 20 % battery.
+- **Python missions redesigned at classroom scale**: altitudes of 150–250 cm and courses of 6–16 m, with lessons, hints, quizzes and the teacher guide updated.
+- `tello.end()` closes the session cleanly (landing if needed) so a new script can run right away.
+- Free-flight levels are marked as "simulation only" in the level picker.
 
 ⬇️ **Download (Linux, Windows and macOS):** [Releases](https://github.com/franc-pedro/Aero-Sim/releases)
 🔗 **Demo web version (AERO-SIM):** https://franc-pedro.github.io/Aero-Sim/
