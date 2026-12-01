@@ -1,6 +1,13 @@
-// Real DJI Tello over UDP: commands go to 192.168.10.1:8889, telemetry
-// arrives on 0.0.0.0:11111 (state packet, ~5x per second). Implements the
-// DroneBackend contract (see backend.js).
+// Real DJI Tello over UDP: commands go to 192.168.10.1:8889 from local port
+// 8889 (the drone only answers that source port), telemetry arrives on local
+// port 8890 (state packet, ~5x per second). Implements the DroneBackend
+// contract (see backend.js).
+//
+// Flight commands (takeoff, land, emergency, moves, rotations) are never
+// retransmitted: a late reply does not mean the command failed, and a repeated
+// takeoff reaches the drone as a second command. After a timed-out command the
+// drone is checked through its telemetry, and a stale reply is skipped before
+// the next command. Commands run one at a time, in order.
 //
 // Simulator scripts do not sleep between moves, so movement commands resolve
 // only after the estimated flight duration, keeping the same timing the
@@ -10,17 +17,37 @@ import dgram from 'node:dgram';
 import os from 'node:os';
 import { droneOk, droneFail, sleep } from './result.js';
 
-const DRONE_HOST = '192.168.10.1';
+// AERO_TELLO_HOST and AERO_TELLO_LOCAL_HOST point the link at a local fake
+// drone for automated tests. They are unset in the app.
+const DRONE_HOST = process.env.AERO_TELLO_HOST || '192.168.10.1';
+const LOCAL_HOST = process.env.AERO_TELLO_LOCAL_HOST || undefined;
 const COMMAND_PORT = 8889;
-const STATE_PORT = 11111;
+const STATE_PORT = 8890;
 const RESPONSE_TIMEOUT_MS = 5000;
+const FLIGHT_TIMEOUT_MS = 20000;
+const FLIGHT_TIMEOUT_MARGIN_MS = 10000;
 const RETRIES = 2;
 const MOVE_MARGIN_S = 1.0;
 const TAKEOFF_DURATION_S = 5.0;
 const LAND_DURATION_S = 4.0;
+const LANDED_CHECK_MS = 5000;
+const STATE_WAIT_MS = 1500;
 const ROTATE_SPEED_DEG_S = 45;
 const DEFAULT_SPEED_CM_S = 50;
 const DRONE_SUBNET = '192.168.10.';
+const MIN_TAKEOFF_BATTERY = 20;
+// Ceiling guard for real flights: rooms rarely allow the simulator's scale.
+const DEFAULT_MAX_ALTITUDE_CM = 250;
+const MIN_MAX_ALTITUDE_CM = 100;
+const MAX_MAX_ALTITUDE_CM = 1000;
+// Takeoff hover height, used when telemetry is not yet available.
+const HOVER_HEIGHT_CM = 100;
+// Thresholds on the state packet, in cm. Both are deliberately low: a false
+// "airborne" only costs an extra land command.
+const AIRBORNE_HEIGHT = 5;
+const AIRBORNE_TOF_CM = 30;
+// The SDK drops commands sent back to back (djitellopy waits 0.1 s between them).
+const COMMAND_GAP_MS = 100;
 
 const MOVE_COMMANDS = {
     move_forward: 'forward',
@@ -37,13 +64,14 @@ const ROTATE_COMMANDS = {
 };
 
 // Simulator getters answered from the latest state packet:
-// [stateKey, unitScale, fallbackQuery]. Height and barometer arrive in
-// decimeters and velocities in dm/s; the simulator API speaks cm and cm/s.
+// [stateKey, unitScale, fallbackQuery]. Height and TOF arrive in cm, the
+// barometer in metres (as djitellopy reads them); velocities arrive in dm/s.
+// The simulator API speaks cm and cm/s.
 const STATE_GETTERS = {
     get_battery: ['bat', 1, 'battery?'],
-    get_height: ['h', 10, 'height?'],
+    get_height: ['h', 1, 'height?'],
     get_distance_tof: ['tof', 1, 'tof?'],
-    get_baro: ['baro', 10, 'baro?'],
+    get_baro: ['baro', 100, 'baro?'],
     get_temperature: ['temph', 1, 'temp?'],
     get_flight_time: ['time', 1, 'time?'],
     get_mission_pad_id: ['mid', 1, null],
@@ -64,6 +92,14 @@ const ANGLE_GETTERS = {
     get_yaw: 'yaw',
 };
 
+// A query answer is anything that is not a plain acknowledgement or an error,
+// so a late 'ok' from an earlier flight command is never read as a value.
+const isQueryReply = (reply) => reply !== 'ok' && !reply.startsWith('error') && isPrintableReply(reply);
+const isNumericReply = (reply) => /^-?\d+(\.\d+)?$/.test(reply);
+// Binary packets (seen on the command port during failed sessions) decode to
+// non-printable text and must never be taken as a reply.
+const isPrintableReply = (reply) => /^[\x20-\x7e]+$/.test(reply);
+
 function hasDroneSubnet() {
     return Object.values(os.networkInterfaces())
         .flat()
@@ -81,16 +117,32 @@ function parseKeyValue(text) {
     return state;
 }
 
+function flightTimeout(seconds) {
+    return Math.max(FLIGHT_TIMEOUT_MS, seconds * 1000 + FLIGHT_TIMEOUT_MARGIN_MS);
+}
+
+function clampMaxAltitude(value) {
+    const number = Math.round(Number(value));
+    if (!Number.isFinite(number)) return DEFAULT_MAX_ALTITUDE_CM;
+    return Math.min(MAX_MAX_ALTITUDE_CM, Math.max(MIN_MAX_ALTITUDE_CM, number));
+}
+
 export class TelloBackend {
     constructor() {
         this.type = 'tello';
         this.connected = false;
         this.flightActive = false;
         this.speedCmS = DEFAULT_SPEED_CM_S;
+        this.maxAltitudeCm = DEFAULT_MAX_ALTITUDE_CM;
         this.state = null;
         this.stateListeners = [];
         this.commandSocket = null;
         this.stateSocket = null;
+        // True after a command timed out: its reply may still arrive later and
+        // must not be taken as the answer to the next command.
+        this.staleReply = false;
+        this.lastCommandAt = 0;
+        this.queue = Promise.resolve();
         // Mirror-only world position (meters from the takeoff spot), estimated
         // by integrating the body-frame velocities — the Tello has no GPS.
         this.posM = { x: 0, z: 0 };
@@ -119,82 +171,141 @@ export class TelloBackend {
         for (const listener of this.stateListeners) listener(this.state);
     }
 
-    async connect() {
-        if (this.connected) return droneOk('ok', this.flightActive);
-        if (!hasDroneSubnet()) return droneFail('network', this.flightActive);
+    // Runs tasks one after another, so a command never overlaps another.
+    enqueue(task) {
+        const run = this.queue.then(task);
+        this.queue = run.catch(() => {});
+        return run;
+    }
 
-        const bound = await this.bindStateSocket();
-        if (!bound.ok) return { ...bound, flightActive: this.flightActive };
+    connect(options = {}) {
+        return this.enqueue(() => this.openSession(options));
+    }
 
-        const activated = await this.transmit('command', RETRIES);
+    // Every connect starts a fresh session: new sockets and a new handshake.
+    // Nothing from a previous run (sockets, stale replies) is reused.
+    async openSession(options = {}) {
+        if (options.maxAltitudeCm !== undefined) {
+            this.maxAltitudeCm = clampMaxAltitude(options.maxAltitudeCm);
+        }
+        if (!process.env.AERO_TELLO_HOST && !hasDroneSubnet()) {
+            return droneFail('network', this.flightActive);
+        }
+        await this.closeSockets();
+        this.connected = false;
+        this.staleReply = false;
+        // Telemetry from an earlier session must not describe this one.
+        this.state = null;
+
+        const bound = await this.bindCommandSocket();
+        if (!bound.ok) return this.withFlight(bound);
+
+        const stateBound = await this.bindStateSocket();
+        if (!stateBound.ok) {
+            await this.closeSockets();
+            return this.withFlight(stateBound);
+        }
+
+        const activated = await this.transmit('command');
         if (!activated.ok) {
-            this.closeSockets();
-            return { ...activated, flightActive: this.flightActive };
+            await this.closeSockets();
+            return this.withFlight(activated);
         }
 
         this.connected = true;
         return droneOk('ok', this.flightActive);
     }
 
-    async bindStateSocket() {
-        const socket = dgram.createSocket('udp4');
-        const result = await new Promise((resolve) => {
-            // ICMP port-unreachable and busy-port errors must not crash the
-            // main process: they resolve the connect result instead.
-            socket.once('error', (err) => {
-                resolve(droneFail(err?.code === 'EADDRINUSE' ? 'busy' : 'network', this.flightActive));
-            });
-            socket.bind(STATE_PORT, () => resolve({ ok: true }));
+    // The drone answers only the command port's own source port (8889), so
+    // the command socket is bound to it, as the official SDK does.
+    bindCommandSocket() {
+        return this.bindSocket(COMMAND_PORT, (socket) => {
+            this.commandSocket = socket;
+            // Async socket errors (e.g. ICMP unreachable while the drone is
+            // off) are handled through the command timeout instead.
+            socket.on('error', () => {});
         });
-        if (!result.ok) {
-            socket.close();
-            return result;
-        }
-        socket.on('message', (msg) => this.emitState(parseKeyValue(msg.toString())));
-        this.stateSocket = socket;
-        return result;
     }
 
-    // One command in flight at a time, like the real SDK. Resolves with the
-    // raw reply text ('ok', 'error', or a query payload).
-    transmit(text, retries = RETRIES) {
+    bindStateSocket() {
+        return this.bindSocket(STATE_PORT, (socket) => {
+            socket.on('error', () => {});
+            socket.on('message', (msg) => this.emitState(parseKeyValue(msg.toString())));
+            this.stateSocket = socket;
+        });
+    }
+
+    bindSocket(port, attach) {
+        const socket = dgram.createSocket('udp4');
         return new Promise((resolve) => {
-            if (!this.commandSocket) {
-                this.commandSocket = dgram.createSocket('udp4');
-                // Async socket errors (e.g. ICMP unreachable while the drone is
-                // off) are handled through the command timeout instead.
-                this.commandSocket.on('error', () => {});
+            // Busy-port and other bind errors must not crash the main process:
+            // they resolve the connect result instead.
+            socket.once('error', (err) => {
+                socket.close();
+                resolve(droneFail(err?.code === 'EADDRINUSE' ? 'busy' : 'network', this.flightActive));
+            });
+            const onBound = () => {
+                socket.removeAllListeners('error');
+                attach(socket);
+                resolve({ ok: true });
+            };
+            if (LOCAL_HOST) socket.bind(port, LOCAL_HOST, onBound);
+            else socket.bind(port, onBound);
+        });
+    }
+
+    ensureCommandSocket() {
+        return this.commandSocket;
+    }
+
+    // Sends one command and waits for an accepted reply. Retransmits only when
+    // the caller allows it (queries and the handshake). On final timeout the
+    // command is marked stale so the next command re-synchronises first.
+    sendAndWait(text, { retries = RETRIES, timeout = RESPONSE_TIMEOUT_MS, accept = isPrintableReply } = {}) {
+        return new Promise((resolve) => {
+            const socket = this.ensureCommandSocket();
+            if (!socket) {
+                resolve({ ok: false, code: 'unconnected' });
+                return;
             }
-            const socket = this.commandSocket;
             const buffer = Buffer.from(text);
 
             const attempt = (remaining) => {
                 let settled = false;
+                let timer = null;
 
-                const finish = (result) => {
-                    if (settled) return;
+                const detach = () => {
                     settled = true;
                     clearTimeout(timer);
                     socket.off('message', onResponse);
-                    resolve(result);
                 };
 
                 const onResponse = (msg) => {
+                    if (settled) return;
                     const reply = msg.toString().trim().toLowerCase();
-                    if (!reply) return;
-                    finish(reply === 'error'
-                        ? { ok: false, code: 'drone_error' }
+                    if (!reply || !accept(reply)) return;
+                    detach();
+                    resolve(reply.startsWith('error')
+                        ? { ok: false, code: 'drone_error', reply }
                         : { ok: true, reply });
                 };
 
-                const timer = setTimeout(() => {
-                    if (remaining > 0) attempt(remaining - 1);
-                    else finish(droneFail('timeout', this.flightActive));
-                }, RESPONSE_TIMEOUT_MS);
+                timer = setTimeout(() => {
+                    detach();
+                    if (remaining > 0) {
+                        attempt(remaining - 1);
+                        return;
+                    }
+                    this.staleReply = true;
+                    resolve({ ok: false, code: 'timeout' });
+                }, timeout);
 
                 socket.on('message', onResponse);
                 socket.send(buffer, 0, buffer.length, COMMAND_PORT, DRONE_HOST, (err) => {
-                    if (err) finish(droneFail('network', this.flightActive));
+                    if (err && !settled) {
+                        detach();
+                        resolve({ ok: false, code: 'network' });
+                    }
                 });
             };
 
@@ -202,39 +313,66 @@ export class TelloBackend {
         });
     }
 
-    async send(method, args = []) {
-        if (method === 'connect') {
-            return this.connected ? droneOk('ok', this.flightActive) : this.connect();
-        }
+    query(text) {
+        return this.transmit(text, { accept: isQueryReply });
+    }
+
+    async transmit(text, options = {}) {
+        const wait = this.lastCommandAt + COMMAND_GAP_MS - Date.now();
+        if (wait > 0) await sleep(wait / 1000);
+        this.lastCommandAt = Date.now();
+        return this.sendAndWait(text, options);
+    }
+
+    // Skips any late reply left over from a timed-out command. Succeeds when
+    // the drone answers a numeric query, which no acknowledgement can match.
+    async resync() {
+        const result = await this.transmit('battery?', { accept: isNumericReply });
+        if (result.ok) this.staleReply = false;
+        return result.ok;
+    }
+
+    // Flight command: one attempt only, with a timeout that fits its duration.
+    async flightCommand(text, timeout = FLIGHT_TIMEOUT_MS) {
+        if (this.staleReply && !(await this.resync())) return { ok: false, code: 'timeout' };
+        return this.transmit(text, { retries: 0, timeout });
+    }
+
+    sendWithoutReply(text) {
+        const socket = this.ensureCommandSocket();
+        if (!socket) return;
+        const buffer = Buffer.from(text);
+        socket.send(buffer, 0, buffer.length, COMMAND_PORT, DRONE_HOST, () => {});
+    }
+
+    withFlight(result) {
+        return { ...result, flightActive: this.flightActive };
+    }
+
+    send(method, args = []) {
+        return this.enqueue(() => this.dispatch(method, args));
+    }
+
+    async dispatch(method, args) {
+        if (method === 'connect') return this.openSession();
+        if (method === 'end') return this.endSession();
 
         if (!this.connected) return droneFail('unconnected', this.flightActive);
+        if (this.staleReply && !(await this.resync())) return droneFail('timeout', this.flightActive);
 
-        if (method === 'takeoff') {
-            const result = await this.transmit('takeoff');
-            if (!result.ok) return { ...result, flightActive: this.flightActive };
-            this.flightActive = true;
-            await sleep(TAKEOFF_DURATION_S);
-            return droneOk('ok', true);
-        }
-
-        if (method === 'land') {
-            const result = await this.transmit('land');
-            if (!result.ok) return { ...result, flightActive: this.flightActive };
-            this.flightActive = false;
-            await sleep(LAND_DURATION_S);
-            return droneOk('ok', false);
-        }
+        if (method === 'takeoff') return this.takeoff();
+        if (method === 'land') return this.land();
 
         if (method === 'emergency') {
-            const result = await this.transmit('emergency', 0);
+            const result = await this.transmit('emergency', { retries: 0, timeout: FLIGHT_TIMEOUT_MS });
             this.flightActive = false;
-            return result.ok ? droneOk('ok', false) : { ...result, flightActive: false };
+            return result.ok ? droneOk('ok', false) : this.withFlight(result);
         }
 
         if (method === 'set_speed') {
             const speed = Math.round(Number(args[0]) || DEFAULT_SPEED_CM_S);
             const result = await this.transmit(`speed ${speed}`);
-            if (!result.ok) return { ...result, flightActive: this.flightActive };
+            if (!result.ok) return this.withFlight(result);
             this.speedCmS = speed;
             return droneOk('ok', this.flightActive);
         }
@@ -244,25 +382,37 @@ export class TelloBackend {
         }
 
         if (method === 'send_rc_control') {
+            // The SDK sends no reply to rc commands; waiting for one would stall every call.
             const values = args.map((value) => Math.round(Number(value) || 0));
-            const result = await this.transmit(`rc ${values.join(' ')}`);
-            if (!result.ok) return { ...result, flightActive: this.flightActive };
+            this.sendWithoutReply(`rc ${values.join(' ')}`);
             return droneOk('ok', this.flightActive);
         }
 
         if (MOVE_COMMANDS[method]) {
             const distance = Math.round(Number(args[0]) || 0);
-            const result = await this.transmit(`${MOVE_COMMANDS[method]} ${distance}`);
-            if (!result.ok) return { ...result, flightActive: this.flightActive };
-            await sleep(distance / this.speedCmS + MOVE_MARGIN_S);
+            if (method === 'move_up') {
+                const altitude = this.currentAltitudeCm();
+                if (altitude + distance > this.maxAltitudeCm) {
+                    return droneFail('altitude_limit', this.flightActive, {
+                        altitude,
+                        requested: distance,
+                        maxAltitude: this.maxAltitudeCm,
+                    });
+                }
+            }
+            const seconds = distance / this.speedCmS;
+            const result = await this.flightCommand(`${MOVE_COMMANDS[method]} ${distance}`, flightTimeout(seconds));
+            if (!result.ok) return this.withFlight(result);
+            await sleep(seconds + MOVE_MARGIN_S);
             return droneOk('ok', this.flightActive);
         }
 
         if (ROTATE_COMMANDS[method]) {
             const degrees = Math.round(Number(args[0]) || 0);
-            const result = await this.transmit(`${ROTATE_COMMANDS[method]} ${degrees}`);
-            if (!result.ok) return { ...result, flightActive: this.flightActive };
-            await sleep(degrees / ROTATE_SPEED_DEG_S + MOVE_MARGIN_S);
+            const seconds = degrees / ROTATE_SPEED_DEG_S;
+            const result = await this.flightCommand(`${ROTATE_COMMANDS[method]} ${degrees}`, flightTimeout(seconds));
+            if (!result.ok) return this.withFlight(result);
+            await sleep(seconds + MOVE_MARGIN_S);
             return droneOk('ok', this.flightActive);
         }
 
@@ -286,6 +436,96 @@ export class TelloBackend {
         return droneFail('unknown', this.flightActive);
     }
 
+    async takeoff() {
+        const battery = await this.readStateValue(STATE_GETTERS.get_battery);
+        if (!battery.ok) return battery;
+        if (battery.value < MIN_TAKEOFF_BATTERY) {
+            return droneFail('low_battery', this.flightActive, {
+                battery: battery.value,
+                minBattery: MIN_TAKEOFF_BATTERY,
+            });
+        }
+
+        const result = await this.flightCommand('takeoff');
+        if (!result.ok) return this.recoverFailedTakeoff(result);
+
+        this.flightActive = true;
+        await sleep(TAKEOFF_DURATION_S);
+        return droneOk('ok', true);
+    }
+
+    // A takeoff can fail on the host side while the drone is already climbing.
+    // The telemetry decides: if the drone is off the ground, it is landed here.
+    async recoverFailedTakeoff(result) {
+        if (!this.looksAirborne()) return this.withFlight(result);
+
+        const landing = await this.land();
+        if (landing.ok && (await this.waitUntilGrounded())) {
+            return droneFail('takeoff_landed', false);
+        }
+        this.flightActive = true;
+        return droneFail('airborne', true);
+    }
+
+    async land() {
+        const result = await this.flightCommand('land');
+        if (!result.ok) return this.withFlight(result);
+        this.flightActive = false;
+        await sleep(LAND_DURATION_S);
+        return droneOk('ok', false);
+    }
+
+    // Lands if needed, then closes the session so the next connect starts clean.
+    // If the drone cannot be landed, the session stays open so it can still be landed.
+    async endSession() {
+        if (this.connected && !this.state) await this.waitForState();
+        if (this.connected && (this.flightActive || this.looksAirborne())) {
+            const landing = await this.land();
+            // The drone refuses land when telemetry already shows it on the
+            // ground: the session can then end cleanly.
+            const refusedOnGround = !landing.ok && landing.code === 'drone_error'
+                && this.state !== null && !this.looksAirborne();
+            if (!landing.ok && !refusedOnGround) return landing;
+            if (landing.ok && !(await this.waitUntilGrounded())) {
+                this.flightActive = true;
+                return droneFail('airborne', true);
+            }
+        }
+        await this.closeSockets();
+        this.connected = false;
+        this.flightActive = false;
+        this.staleReply = false;
+        return droneOk('ok', false);
+    }
+
+    // Latest telemetry height, or the hover height while flying without a
+    // state packet yet. Overestimating only blocks, never risks a ceiling hit.
+    currentAltitudeCm() {
+        if (this.state?.h !== undefined) return this.state.h;
+        return this.flightActive ? HOVER_HEIGHT_CM : 0;
+    }
+
+    // With no telemetry yet the drone is assumed to be airborne: landing is the safe default.
+    looksAirborne() {
+        if (!this.state) return true;
+        return (this.state.h ?? 0) >= AIRBORNE_HEIGHT || (this.state.tof ?? 0) >= AIRBORNE_TOF_CM;
+    }
+
+    async waitForState(timeoutMs = STATE_WAIT_MS) {
+        const deadline = Date.now() + timeoutMs;
+        while (!this.state && Date.now() < deadline) await sleep(0.1);
+        return this.state !== null;
+    }
+
+    async waitUntilGrounded(timeoutMs = LANDED_CHECK_MS) {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+            if (this.state && !this.looksAirborne()) return true;
+            await sleep(0.2);
+        }
+        return false;
+    }
+
     async readStateValue([stateKey, unitScale, fallbackQuery]) {
         const state = this.state;
         if (state && state[stateKey] !== undefined) {
@@ -304,8 +544,8 @@ export class TelloBackend {
             return droneOk(stateKey === 'mid' ? -1 : 0, this.flightActive);
         }
 
-        const result = await this.transmit(fallbackQuery);
-        if (!result.ok) return { ...result, flightActive: this.flightActive };
+        const result = await this.query(fallbackQuery);
+        if (!result.ok) return this.withFlight(result);
         return droneOk(this.parseQueryValue(fallbackQuery, result.reply), this.flightActive);
     }
 
@@ -314,8 +554,8 @@ export class TelloBackend {
         if (state) {
             return droneOk([state.pitch ?? 0, state.roll ?? 0, state.yaw ?? 0], this.flightActive);
         }
-        const result = await this.transmit('attitude?');
-        if (!result.ok) return { ...result, flightActive: this.flightActive };
+        const result = await this.query('attitude?');
+        if (!result.ok) return this.withFlight(result);
         const parsed = parseKeyValue(result.reply);
         return droneOk([parsed.pitch ?? 0, parsed.roll ?? 0, parsed.yaw ?? 0], this.flightActive);
     }
@@ -325,8 +565,8 @@ export class TelloBackend {
         if (state && state[angleKey] !== undefined) {
             return droneOk(state[angleKey], this.flightActive);
         }
-        const result = await this.transmit('attitude?');
-        if (!result.ok) return { ...result, flightActive: this.flightActive };
+        const result = await this.query('attitude?');
+        if (!result.ok) return this.withFlight(result);
         const parsed = parseKeyValue(result.reply);
         return droneOk(parsed[angleKey] ?? 0, this.flightActive);
     }
@@ -336,21 +576,27 @@ export class TelloBackend {
             const [low, high] = String(reply).split('-').map(Number);
             return Math.round(((low || 0) + (high || low || 0)) / 2);
         }
+        if (query === 'tof?') {
+            // The SDK answers in millimetres, e.g. "801mm".
+            const mm = parseFloat(reply);
+            return Number.isNaN(mm) ? 0 : Math.round(mm / 10);
+        }
         const number = Number(reply);
-        if (query === 'height?' || query === 'baro?') return Math.round(number * 10);
+        if (query === 'baro?') return Math.round(number * 100);
         return Number.isNaN(number) ? 0 : number;
     }
 
-    closeSockets() {
-        this.commandSocket?.close();
+    async closeSockets() {
+        const sockets = [this.commandSocket, this.stateSocket].filter(Boolean);
         this.commandSocket = null;
-        this.stateSocket?.close();
         this.stateSocket = null;
+        await Promise.all(sockets.map((socket) => new Promise((resolve) => socket.close(resolve))));
     }
 
     close() {
         this.connected = false;
         this.flightActive = false;
+        this.staleReply = false;
         this.stateListeners = [];
         this.posM.x = 0;
         this.posM.z = 0;

@@ -197,7 +197,7 @@ function setupDroneIpc() {
             droneBackend = new BackendClass();
             droneBackend.onState(broadcastDroneState);
         }
-        return droneBackend.connect();
+        return droneBackend.connect({ maxAltitudeCm: payload?.maxAltitudeCm });
     });
 
     ipcMain.handle('aero:drone:command', (_event, payload) => {

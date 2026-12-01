@@ -50,8 +50,11 @@ class Tello:
         return "ok"
 
     def end(self):
-        if self.is_flying:
-            self.land()
+        # The link decides whether the drone must be landed, using telemetry
+        # as well as the flag above, and then closes the session so the next
+        # connect() starts clean.
+        self._call("end")
+        self.is_flying = False
         self.connected = False
         return "ok"
 

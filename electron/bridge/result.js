@@ -5,8 +5,8 @@ export function droneOk(value, flightActive) {
     return { ok: true, value, flightActive };
 }
 
-export function droneFail(code, flightActive) {
-    return { ok: false, code, flightActive };
+export function droneFail(code, flightActive, extra = {}) {
+    return { ok: false, code, flightActive, ...extra };
 }
 
 export function sleep(seconds) {
