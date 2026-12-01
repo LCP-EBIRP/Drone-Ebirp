@@ -1,15 +1,15 @@
 const RING_RADIUS = 3;
 const RING_TUBE = 0.25;
 
-const spawn = { x: 0, y: 1.5, z: 0, yaw: 0 };
+const spawn = { x: 0, y: 1, z: 0, yaw: 0 };
 
-// Gates sit at the midpoint of each side of a 6 x 6 m square. The student
-// flies one side at a time and returns to the launch pad at the end.
+// Room-scale square (3 x 3 m): gates sit at the midpoint of each side. The
+// student flies one side per loop iteration and returns to the pad.
 const gates = [
-    { x: 0, y: 4, z: 3, yaw: 0 },
-    { x: -3, y: 4, z: 6, yaw: -Math.PI / 2 },
-    { x: -6, y: 4, z: 3, yaw: Math.PI },
-    { x: -3, y: 4, z: 0, yaw: Math.PI / 2 },
+    { x: 0, y: 1.5, z: 1.5, yaw: 0 },
+    { x: -1.5, y: 1.5, z: 3, yaw: -Math.PI / 2 },
+    { x: -3, y: 1.5, z: 1.5, yaw: Math.PI },
+    { x: -1.5, y: 1.5, z: 0, yaw: Math.PI / 2 },
 ];
 
 export const loopLagoon = {
@@ -18,8 +18,8 @@ export const loopLagoon = {
     order: 1,
     defaultTheme: 'daylight',
     spawn,
-    bounds: { halfSize: 30, ceiling: 30 },
-    ground: { size: 80, divisions: 32 },
+    bounds: { halfSize: 6, ceiling: 4 },
+    ground: { size: 14, divisions: 28 },
     // Metric test pavilion: ruled walls/floor, height rulers and a marked helipad.
     environment: { type: 'pavilion' },
     landingPad: { radius: 2.5, color: 0x7E2A0C, helipad: true },
@@ -31,8 +31,8 @@ export const loopLagoon = {
         decor: 0xE7180B,
     },
     obstacles: [
-        { x: -13, z: 6, radius: 1.4, height: 9, kind: 'tower' },
-        { x: 10, z: 6, radius: 1.4, height: 9, kind: 'tower' },
+        { x: 1.5, z: 1.5, radius: 0.4, height: 2.5, kind: 'tower' },
+        { x: -4.5, z: 1.5, radius: 0.4, height: 2.5, kind: 'tower' },
     ],
     rings: gates.map((gate) => ({
         ...gate,
@@ -41,8 +41,8 @@ export const loopLagoon = {
         gate: true,
     })),
     decor: [
-        { type: 'box', x: -18, y: 4, z: 18, width: 6, height: 8, depth: 6 },
-        { type: 'box', x: 18, y: 4, z: 18, width: 6, height: 8, depth: 6 },
+        { type: 'box', x: -5, y: 1, z: 5, width: 1.5, height: 2, depth: 1.5 },
+        { type: 'box', x: 3, y: 1, z: 5, width: 1.5, height: 2, depth: 1.5 },
     ],
     objectives: { type: 'gates' },
     pythonMission: {

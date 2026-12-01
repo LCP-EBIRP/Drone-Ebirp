@@ -71,6 +71,8 @@ export const ringGauntlet = {
     id: 'ring-gauntlet',
     difficulty: 'intermediate',
     order: 101,
+    // Hangar-scale arena: too big for a real drone in a classroom.
+    simOnly: true,
     defaultTheme: 'night',
     spawn,
     bounds: { halfSize: 55, ceiling: 40 },

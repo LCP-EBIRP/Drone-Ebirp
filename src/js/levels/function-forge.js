@@ -1,15 +1,16 @@
 const RING_RADIUS = 3;
 const RING_TUBE = 0.25;
 
-const spawn = { x: 0, y: 1.5, z: 0, yaw: 0 };
-const LAP_ONE_Y = 4;
-const LAP_TWO_Y = 11;
+const spawn = { x: 0, y: 1, z: 0, yaw: 0 };
+// Room-scale square flown twice: the second lap is one move_up(50) higher.
+const LAP_ONE_Y = 1.5;
+const LAP_TWO_Y = 2.0;
 
 const squareGateOffsets = [
-    { x: 0, z: 3, yaw: 0 },
-    { x: -3, z: 6, yaw: -Math.PI / 2 },
-    { x: -6, z: 3, yaw: Math.PI },
-    { x: -3, z: 0, yaw: Math.PI / 2 },
+    { x: 0, z: 1.5, yaw: 0 },
+    { x: -1.5, z: 3, yaw: -Math.PI / 2 },
+    { x: -3, z: 1.5, yaw: Math.PI },
+    { x: -1.5, z: 0, yaw: Math.PI / 2 },
 ];
 
 const gates = [
@@ -23,8 +24,8 @@ export const functionForge = {
     order: 2,
     defaultTheme: 'night',
     spawn,
-    bounds: { halfSize: 30, ceiling: 40 },
-    ground: { size: 80, divisions: 32 },
+    bounds: { halfSize: 6, ceiling: 4 },
+    ground: { size: 14, divisions: 28 },
     // Metric test pavilion: ruled walls/floor, height rulers and a marked helipad.
     environment: { type: 'pavilion' },
     landingPad: { radius: 2.5, color: 0x10b981, helipad: true },
@@ -36,8 +37,8 @@ export const functionForge = {
         decor: 0xA77A11,
     },
     obstacles: [
-        { x: -13, z: 6, radius: 1.4, height: 18, kind: 'tower' },
-        { x: 10, z: 6, radius: 1.4, height: 18, kind: 'tower' },
+        { x: 1.5, z: 1.5, radius: 0.4, height: 2.5, kind: 'tower' },
+        { x: -4.5, z: 1.5, radius: 0.4, height: 2.5, kind: 'tower' },
     ],
     rings: gates.map((gate) => ({
         ...gate,
@@ -46,8 +47,8 @@ export const functionForge = {
         gate: true,
     })),
     decor: [
-        { type: 'box', x: -18, y: 10, z: 18, width: 6, height: 20, depth: 6 },
-        { type: 'box', x: 18, y: 10, z: 18, width: 6, height: 20, depth: 6 },
+        { type: 'box', x: -5, y: 1.25, z: 5, width: 1.5, height: 2.5, depth: 1.5 },
+        { type: 'box', x: 3, y: 1.25, z: 5, width: 1.5, height: 2.5, depth: 1.5 },
     ],
     objectives: { type: 'gates' },
     pythonMission: {

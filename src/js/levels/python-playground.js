@@ -2,14 +2,15 @@ const RING_RADIUS = 3;
 const RING_TUBE = 0.25;
 
 const spawn = { x: 0, y: 1, z: 0, yaw: 0 };
-const missionPad = { x: 0, z: 15, radius: 3, color: 0x10b981 };
+const missionPad = { x: 0, z: 6, radius: 3, color: 0x10b981 };
 
-// A short straight course keeps the first Python mission achievable with
-// 100-400 cm commands and leaves plenty of room for the landing pad.
+// Room-scale course (AERO-SIM flies real drones in 3 m rooms): the three
+// rings share one altitude one move_up(50) above the takeoff hover, and the
+// 150 cm legs keep the whole route inside a small classroom.
 const waypoints = [
-    { x: 0, y: 1, z: 4 },
-    { x: 0, y: 2, z: 8 },
-    { x: 0, y: 3, z: 12 },
+    { x: 0, y: 1.5, z: 1.5 },
+    { x: 0, y: 1.5, z: 3 },
+    { x: 0, y: 1.5, z: 4.5 },
 ];
 
 function buildRings() {
@@ -28,8 +29,8 @@ export const pythonPlayground = {
     order: 0,
     defaultTheme: 'daylight',
     spawn,
-    bounds: { halfSize: 40, ceiling: 20 },
-    ground: { size: 100, divisions: 40 },
+    bounds: { halfSize: 6, ceiling: 4 },
+    ground: { size: 14, divisions: 28 },
     // Metric test pavilion: ruled walls/floor, height rulers and a marked helipad.
     environment: { type: 'pavilion' },
     landingPad: { radius: 2.5, helipad: true },
@@ -42,13 +43,13 @@ export const pythonPlayground = {
         decor: 0xD22B2B,
     },
     obstacles: [
-        { x: -14, z: 8, radius: 2, height: 8, kind: 'tower' },
-        { x: 14, z: 8, radius: 2, height: 8, kind: 'tower' },
+        { x: -3.5, z: 2, radius: 0.5, height: 2.5, kind: 'tower' },
+        { x: 3.5, z: 2, radius: 0.5, height: 2.5, kind: 'tower' },
     ],
     rings: buildRings(),
     decor: [
-        { type: 'box', x: -24, y: 3, z: 22, width: 6, height: 6, depth: 6 },
-        { type: 'box', x: 24, y: 3, z: 22, width: 6, height: 6, depth: 6 },
+        { type: 'box', x: -5, y: 0.75, z: 5, width: 1.5, height: 1.5, depth: 1.5 },
+        { type: 'box', x: 5, y: 0.75, z: 5, width: 1.5, height: 1.5, depth: 1.5 },
     ],
     objectives: { type: 'gates' },
     pythonMission: {

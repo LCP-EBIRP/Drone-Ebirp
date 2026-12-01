@@ -60,6 +60,8 @@ export const trainingCourse = {
     id: 'training-course',
     difficulty: 'beginner',
     order: 100,
+    // Hangar-scale arena: too big for a real drone in a classroom.
+    simOnly: true,
     defaultTheme: 'daylight',
     spawn: { x: 0, y: 1.5, z: 0, yaw: 0 },
     bounds: { halfSize: 55, ceiling: 35 },

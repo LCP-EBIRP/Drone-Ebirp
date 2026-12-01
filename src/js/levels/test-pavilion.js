@@ -58,6 +58,8 @@ export const testPavilion = {
     id: 'test-pavilion',
     difficulty: 'beginner',
     order: 99,
+    // Hangar-scale arena: too big for a real drone in a classroom.
+    simOnly: true,
     defaultTheme: 'daylight',
     spawn: { x: 0, y: 1.5, z: 0, yaw: 0 },
     bounds: { halfSize: 30, ceiling: 25 },

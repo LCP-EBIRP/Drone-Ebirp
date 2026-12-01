@@ -3,21 +3,22 @@ import { createRng } from './rng.js';
 const RING_RADIUS = 3;
 const RING_TUBE = 0.25;
 
-const spawn = { x: 0, y: 1.5, z: -32, yaw: 0 };
+const spawn = { x: 0, y: 1, z: -7.5, yaw: 0 };
 const dockPad = { radius: 2.5, helipad: true };
-const codeA = { x: -24, z: -2, radius: 2.5, color: 0xf59e0b, detectHeight: 3 };
-const codeB = { x: 24, z: -2, radius: 2.5, color: 0x38bdf8, detectHeight: 3 };
+const codeA = { x: -6, z: -0.5, radius: 2.5, color: 0xf59e0b, detectHeight: 2 };
+const codeB = { x: 6, z: -0.5, radius: 2.5, color: 0x38bdf8, detectHeight: 2 };
 
-// Industrial warehouse: four pallet racks form aisles A, B and C. The survey
-// mission flies aisle B (z = -2), reads the two box-code pads at its ends and
-// returns to the loading dock. Gate heights sit at 200 cm.
+// Room-scale warehouse (a quarter of the original hangar): four pallet racks
+// form aisles A, B and C. The survey mission flies aisle B (z = -0.5),
+// reads the two box-code pads at its ends and returns to the loading dock.
+// Gate heights sit at 150 cm, one move_up(50) above the takeoff hover.
 const gates = [
-    { x: -18, y: 2, z: -2, yaw: Math.PI / 2 },
-    { x: 0, y: 2, z: -2, yaw: Math.PI / 2 },
-    { x: 18, y: 2, z: -2, yaw: Math.PI / 2 },
+    { x: -4.5, y: 1.5, z: -0.5, yaw: Math.PI / 2 },
+    { x: 0, y: 1.5, z: -0.5, yaw: Math.PI / 2 },
+    { x: 4.5, y: 1.5, z: -0.5, yaw: Math.PI / 2 },
 ];
 
-const shelfRows = [-14, -6, 2, 10];
+const shelfRows = [-4.25, -1.75, 0.75, 3.25];
 
 export const warehouseInspection = {
     id: 'warehouse-inspection',
@@ -25,8 +26,8 @@ export const warehouseInspection = {
     order: 103,
     defaultTheme: 'daylight',
     spawn,
-    bounds: { halfSize: 40, ceiling: 35 },
-    ground: { size: 100, divisions: 50 },
+    bounds: { halfSize: 8, ceiling: 4 },
+    ground: { size: 18, divisions: 36 },
     environment: { type: 'pavilion' },
     landingPad: dockPad,
     missionPad: codeA,
@@ -47,19 +48,19 @@ export const warehouseInspection = {
     })),
     decor: [
         // Aisle racking (four rows, two units each, gap at x = 0 for forklifts)
-        { type: 'shelf', x: -13, z: -14, length: 20, depth: 6, height: 8, bays: 4, levels: 3, seed: 11 },
-        { type: 'shelf', x: 13, z: -14, length: 20, depth: 6, height: 8, bays: 4, levels: 3, seed: 23 },
-        { type: 'shelf', x: -13, z: -6, length: 20, depth: 6, height: 8, bays: 4, levels: 3, seed: 37 },
-        { type: 'shelf', x: 13, z: -6, length: 20, depth: 6, height: 8, bays: 4, levels: 3, seed: 41 },
-        { type: 'shelf', x: -13, z: 2, length: 20, depth: 6, height: 8, bays: 4, levels: 3, seed: 53 },
-        { type: 'shelf', x: 13, z: 2, length: 20, depth: 6, height: 8, bays: 4, levels: 3, seed: 67 },
-        { type: 'shelf', x: -13, z: 10, length: 20, depth: 6, height: 8, bays: 4, levels: 3, seed: 79 },
-        { type: 'shelf', x: 13, z: 10, length: 20, depth: 6, height: 8, bays: 4, levels: 3, seed: 83 },
+        { type: 'shelf', x: -2.75, z: -4.25, length: 5, depth: 1, height: 2, bays: 4, levels: 3, seed: 11 },
+        { type: 'shelf', x: 2.75, z: -4.25, length: 5, depth: 1, height: 2, bays: 4, levels: 3, seed: 23 },
+        { type: 'shelf', x: -2.75, z: -1.75, length: 5, depth: 1, height: 2, bays: 4, levels: 3, seed: 37 },
+        { type: 'shelf', x: 2.75, z: -1.75, length: 5, depth: 1, height: 2, bays: 4, levels: 3, seed: 41 },
+        { type: 'shelf', x: -2.75, z: 0.75, length: 5, depth: 1, height: 2, bays: 4, levels: 3, seed: 53 },
+        { type: 'shelf', x: 2.75, z: 0.75, length: 5, depth: 1, height: 2, bays: 4, levels: 3, seed: 67 },
+        { type: 'shelf', x: -2.75, z: 3.25, length: 5, depth: 1, height: 2, bays: 4, levels: 3, seed: 79 },
+        { type: 'shelf', x: 2.75, z: 3.25, length: 5, depth: 1, height: 2, bays: 4, levels: 3, seed: 83 },
         // Pallet stacks waiting near the dock
-        { type: 'box', x: -14, y: 0.6, z: -24, width: 2.4, height: 1.2, depth: 2.4 },
-        { type: 'box', x: -11.2, y: 0.5, z: -24.4, width: 1.8, height: 1, depth: 1.8 },
-        { type: 'box', x: 14, y: 0.6, z: -24, width: 2.4, height: 1.2, depth: 2.4 },
-        { type: 'box', x: 11.2, y: 0.5, z: -24.4, width: 1.8, height: 1, depth: 1.8 },
+        { type: 'box', x: -3.5, y: 0.3, z: -6.2, width: 0.6, height: 0.6, depth: 0.6 },
+        { type: 'box', x: -2.8, y: 0.25, z: -6.3, width: 0.45, height: 0.5, depth: 0.45 },
+        { type: 'box', x: 3.5, y: 0.3, z: -6.2, width: 0.6, height: 0.6, depth: 0.6 },
+        { type: 'box', x: 2.8, y: 0.25, z: -6.3, width: 0.45, height: 0.5, depth: 0.45 },
     ],
     objectives: { type: 'gates' },
     pythonMission: {

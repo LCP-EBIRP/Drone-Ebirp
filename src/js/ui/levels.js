@@ -5,8 +5,9 @@ import { getLevelText, listLevels } from '../levels/index.js';
 function createOption(level) {
     const text = getLevelText(level);
     const option = document.createElement('option');
+    const suffix = level.simOnly ? ` · ${t('level.simOnly')}` : '';
     option.value = level.id;
-    option.textContent = `${text.name} — ${text.difficulty}${isLevelComplete(level.id) ? ' ✓' : ''}`;
+    option.textContent = `${text.name} — ${text.difficulty}${suffix}${isLevelComplete(level.id) ? ' ✓' : ''}`;
     return option;
 }
 

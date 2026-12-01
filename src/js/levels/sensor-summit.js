@@ -1,13 +1,15 @@
 const RING_RADIUS = 3;
 const RING_TUBE = 0.25;
 
-const spawn = { x: 0, y: 1.5, z: 0, yaw: 0 };
-const missionPad = { x: 0, z: 16, radius: 3, color: 0x10b981 };
+const spawn = { x: 0, y: 1, z: 0, yaw: 0 };
+const missionPad = { x: 0, z: 6, radius: 3, color: 0x10b981 };
 
+// Room-scale staircase: each ring is climbed with a while loop, 150 cm legs
+// apart, so the route fits a real classroom.
 const waypoints = [
-    { x: 0, y: 4, z: 4 },
-    { x: 0, y: 7, z: 8 },
-    { x: 0, y: 10, z: 12 },
+    { x: 0, y: 1.5, z: 1.5 },
+    { x: 0, y: 2, z: 3 },
+    { x: 0, y: 2.5, z: 4.5 },
 ];
 
 export const sensorSummit = {
@@ -16,8 +18,8 @@ export const sensorSummit = {
     order: 6,
     defaultTheme: 'night',
     spawn,
-    bounds: { halfSize: 40, ceiling: 45 },
-    ground: { size: 100, divisions: 40 },
+    bounds: { halfSize: 6, ceiling: 4 },
+    ground: { size: 14, divisions: 28 },
     // Metric test pavilion: ruled walls/floor, height rulers and a marked helipad.
     environment: { type: 'pavilion' },
     landingPad: { radius: 2.5, color: 0x10b981, helipad: true },
@@ -30,10 +32,10 @@ export const sensorSummit = {
         decor: 0x877C90,
     },
     obstacles: [
-        { x: -12, z: 8, radius: 2, height: 22, kind: 'tower' },
-        { x: 12, z: 8, radius: 2, height: 22, kind: 'tower' },
-        { x: -12, z: 16, radius: 1.3, height: 12, kind: 'hazard' },
-        { x: 12, z: 16, radius: 1.3, height: 12, kind: 'hazard' },
+        { x: -3, z: 2, radius: 0.5, height: 2.5, kind: 'tower' },
+        { x: 3, z: 2, radius: 0.5, height: 2.5, kind: 'tower' },
+        { x: -3, z: 4, radius: 0.32, height: 1.5, kind: 'hazard' },
+        { x: 3, z: 4, radius: 0.32, height: 1.5, kind: 'hazard' },
     ],
     rings: waypoints.map((point) => ({
         ...point,
@@ -43,10 +45,10 @@ export const sensorSummit = {
         gate: true,
     })),
     decor: [
-        { type: 'box', x: -24, y: 13, z: 8, width: 8, height: 26, depth: 12 },
-        { type: 'box', x: 24, y: 13, z: 8, width: 8, height: 26, depth: 12 },
-        { type: 'box', x: -22, y: 9, z: 24, width: 8, height: 18, depth: 8 },
-        { type: 'box', x: 22, y: 9, z: 24, width: 8, height: 18, depth: 8 },
+        { type: 'box', x: -6, y: 1.6, z: 2, width: 2, height: 3.2, depth: 3 },
+        { type: 'box', x: 6, y: 1.6, z: 2, width: 2, height: 3.2, depth: 3 },
+        { type: 'box', x: -5.5, y: 1.1, z: 6, width: 2, height: 2.2, depth: 2 },
+        { type: 'box', x: 5.5, y: 1.1, z: 6, width: 2, height: 2.2, depth: 2 },
     ],
     objectives: { type: 'gates' },
     pythonMission: {

@@ -5,11 +5,11 @@ export const PYTHON_PRESETS = {
 tello = Tello()
 tello.connect()
 tello.takeoff()
-tello.move_up(300)
+tello.move_up(50)
 tello.set_speed(100)
 
 for _ in range(4):
-    # TODO: move forward 600 cm (two move_forward(300)) and rotate 90 degrees.
+    # TODO: move forward 300 cm (one move_forward(300)) and rotate 90 degrees.
     pass
 
 tello.land()
@@ -20,19 +20,18 @@ tello.end()`,
 tello = Tello()
 tello.connect()
 tello.takeoff()
-tello.move_up(300)
+tello.move_up(50)
 tello.set_speed(100)
 
 def fly_square():
     for _ in range(4):
-        # TODO: draw one 600 cm side (two move_forward(300)).
+        # TODO: draw one 300 cm side (one move_forward(300)).
         pass
 
 fly_square()
 
-# TODO: climb 700 cm and call fly_square() again.
-# tello.move_up(500)
-# tello.move_up(200)
+# TODO: climb 50 cm and call fly_square() again.
+# tello.move_up(50)
 # fly_square()
 
 tello.land()
@@ -45,13 +44,13 @@ tello.connect()
 tello.takeoff()
 tello.set_speed(100)
 
-altitude = 300
-step = 100
-distance = 400
+altitude = 50
+step = 50
+distance = 150
 
 # TODO: use the variables in move_up() and move_forward().
-# The route climbs 300, moves 400, climbs 100, moves 400,
-# climbs 100, moves 400, then moves 400 to the pad.
+# The route climbs 50, moves 150, climbs 50, moves 150,
+# climbs 50, moves 150, then moves 150 to the pad.
 # tello.move_up(altitude)
 # tello.move_forward(distance)
 
@@ -65,17 +64,17 @@ tello.connect()
 tello.takeoff()
 tello.set_speed(100)
 
-target = 400
+target = 150
 
 if tello.get_height() < target:
     tello.move_up(target - tello.get_height())
 
-tello.move_forward(400)
+tello.move_forward(150)
 
 # TODO: check the height before the next two gates.
-# Update target to 500 and 600, climb only when needed,
-# then move forward 400 after each check.
-# After the third gate, move forward 400 to the pad.
+# Update target to 200 and 250, climb only when needed,
+# then move forward 150 after each check.
+# After the third gate, move forward 150 to the pad.
 
 tello.land()
 tello.end()`,
@@ -88,20 +87,18 @@ tello.connect()
 tello.takeoff()
 tello.set_speed(100)
 
-target = 400
+target = 150
 
 while tello.get_height() < target:
     tello.move_up(50)
     time.sleep(0.1)
 
-# The two forward moves cross the first gate and clear its ring
-# before the next climb.
-tello.move_forward(300)
-tello.move_forward(300)
+# The forward move crosses the first gate before the next climb.
+tello.move_forward(150)
 
-# TODO: repeat the same pattern for target 700 and target 1000.
-# Move forward 400 after each of the next two gates.
-# After the third gate, move forward 200 to the pad.
+# TODO: repeat the same pattern for target 200 and target 250.
+# Move forward 150 after each climb.
+# After the third gate, move forward 150 to the pad.
 
 tello.land()
 tello.end()`,
@@ -111,12 +108,12 @@ tello.end()`,
 tello = Tello()
 tello.connect()
 tello.takeoff()
-tello.move_up(300)
+tello.move_up(50)
 tello.set_speed(100)
 
 # TODO: fly through the three gates.
 # Hint: turn 45 degrees after the first ring.
-# tello.move_forward(500)
+# tello.move_forward(150)
 # tello.rotate_clockwise(45)
 
 tello.land()
@@ -131,10 +128,10 @@ tello.takeoff()
 
 # TODO: fly through the three rings and land on the green pad.
 # Hint: climb to the ring height before moving forward.
-# tello.move_up(300)
-# tello.move_forward(400)
+# tello.move_up(50)
+# tello.move_forward(150)
 # After the third ring:
-# tello.move_forward(300)
+# tello.move_forward(150)
 
 tello.land()
 tello.end()`,
@@ -187,21 +184,21 @@ tello.end()`,
 import time
 
 # Mission: slalom through four gates, confirm the finish pad, land on it.
-# The course runs straight ahead: gates are 800 cm apart, alternating
+# The course runs straight ahead: gates are 150 cm apart, alternating
 # around the centre line.
 tello = Tello()
 tello.connect()
 tello.set_speed(100)
 tello.takeoff()
 
-# TODO: climb to the gate height (250 cm).
-# tello.move_up(150)
+# TODO: climb to the gate height (150 cm).
+# tello.move_up(50)
 
-# TODO: four times — move_forward(80), then steer between gates:
-# after gate 1 steer right 30, after gate 2 left 60,
-# after gate 3 right 60. Keep the offset in a variable if you like.
+# TODO: four times — move_forward(150), then steer between gates:
+# after gate 1 steer right 50, after gate 2 left 100,
+# after gate 3 right 100. Keep the offset in a variable if you like.
 
-# TODO: after the last gate, steer left 30, move forward 60,
+# TODO: after the last gate, move forward 100,
 # and print tello.get_mission_pad_id() to confirm pad 2 before landing.
 
 tello.land()
@@ -209,24 +206,25 @@ tello.end()`,
     warehouse: `from djitellopy import Tello
 
 # Mission: survey aisle B, read both box codes, return to the dock.
-# Aisle B starts 3000 cm ahead; the code pads sit at its two ends.
+# Aisle B starts 700 cm ahead; the code pads sit at its two ends.
 tello = Tello()
 tello.connect()
 tello.set_speed(100)
 tello.takeoff()
 
-# TODO: climb to 200 cm (the aisle gate height).
-# tello.move_up(100)
+# TODO: climb to 150 cm (the aisle gate height).
+# tello.move_up(50)
 
-# TODO: taxi 3000 cm ahead with a loop of move_forward(500).
+# TODO: taxi 700 cm ahead with a loop of seven move_forward(100).
 
-# TODO: rotate_clockwise(90), then fly 2400 cm (five move_forward(480))
+# TODO: rotate_clockwise(90), then fly 600 cm (six move_forward(100))
 # to box code A. Print tello.get_mission_pad_id().
 
-# TODO: rotate_clockwise(180), fly 4800 cm (ten move_forward(480))
+# TODO: rotate_clockwise(180), fly 1200 cm (twelve move_forward(100))
 # to box code B, and print the id.
 
-# TODO: rotate_counter_clockwise(90), taxi 3000 cm back to the dock
+# TODO: rotate_counter_clockwise(90), taxi 700 cm,
+# rotate_counter_clockwise(90) again and taxi 600 cm to the dock
 # and land only when get_mission_pad_id() == 1.
 
 tello.land()

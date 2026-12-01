@@ -107,6 +107,8 @@ export const neonSkyline = {
     id: 'neon-skyline',
     difficulty: 'advanced',
     order: 110,
+    // City-scale scenery: too big for a real drone in a classroom.
+    simOnly: true,
     defaultTheme: 'night',
     spawn,
     bounds,

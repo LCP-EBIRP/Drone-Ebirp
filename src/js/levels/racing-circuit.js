@@ -3,17 +3,18 @@ import { createRng } from './rng.js';
 const RING_RADIUS = 3;
 const RING_TUBE = 0.25;
 
-const spawn = { x: 0, y: 1.5, z: 0, yaw: 0 };
-const finishPad = { x: 0, z: 38, radius: 2.5, color: 0x10b981 };
+const spawn = { x: 0, y: 1, z: 0, yaw: 0 };
+const finishPad = { x: -0.5, z: 7, radius: 2.5, color: 0x10b981 };
 
-// A straight slalom corridor along +Z: gates alternate around the centre line
-// and the finish pad waits 38 m out. The corridor is flanked by towers so the
-// student learns to thread a course rather than fly a straight line.
+// Room-scale slalom along +Z: gates sit 150 cm apart and alternate 50 cm
+// around the centre line; the finish pad waits 100 cm past the last gate.
+// The corridor is flanked by towers so the student learns to thread a
+// course rather than fly a straight line.
 const gates = [
-    { x: 0, y: 2.5, z: 8, yaw: 0 },
-    { x: -3, y: 2.5, z: 16, yaw: 0 },
-    { x: 3, y: 2.5, z: 24, yaw: 0 },
-    { x: -3, y: 2.5, z: 32, yaw: 0 },
+    { x: 0, y: 1.5, z: 1.5, yaw: 0 },
+    { x: -0.5, y: 1.5, z: 3, yaw: 0 },
+    { x: 0.5, y: 1.5, z: 4.5, yaw: 0 },
+    { x: -0.5, y: 1.5, z: 6, yaw: 0 },
 ];
 
 function generateObstacles() {
@@ -23,20 +24,20 @@ function generateObstacles() {
     // Fixed tower pairs flanking the corridor at every gate.
     gates.forEach((gate, index) => {
         const side = index % 2 === 0 ? -1 : 1;
-        obstacles.push({ x: side * 9, z: gate.z, radius: 1.3, height: 10, kind: 'tower' });
+        obstacles.push({ x: side * 2, z: gate.z, radius: 0.4, height: 2.5, kind: 'tower' });
     });
 
     // Seeded practice poles away from the corridor.
-    for (let i = 0; i < 10; i++) {
-        const height = 5 + rng() * 12;
-        const radius = 1.2 + rng() * 1.6;
+    for (let i = 0; i < 6; i++) {
+        const height = 1.2 + rng() * 1.2;
+        const radius = 0.3 + rng() * 0.2;
         let x = 0;
         let z = 0;
 
         for (let attempt = 0; attempt < 100; attempt++) {
-            x = (rng() < 0.5 ? -1 : 1) * (20 + rng() * 18);
-            z = (rng() - 0.5) * 76;
-            if (Math.max(Math.abs(x), Math.abs(z)) < 42) break;
+            x = (rng() < 0.5 ? -1 : 1) * (4 + rng() * 2);
+            z = (rng() - 0.5) * 9;
+            if (Math.abs(x) > 3.5 && Math.abs(z) < 4.5) break;
         }
 
         obstacles.push({ x, z, radius, height, kind: i % 2 === 0 ? 'pillar' : 'decor' });
@@ -51,8 +52,8 @@ export const racingCircuit = {
     order: 102,
     defaultTheme: 'daylight',
     spawn,
-    bounds: { halfSize: 45, ceiling: 30 },
-    ground: { size: 110, divisions: 55 },
+    bounds: { halfSize: 7.5, ceiling: 4 },
+    ground: { size: 16, divisions: 32 },
     environment: { type: 'pavilion' },
     landingPad: { radius: 2.5, helipad: true },
     missionPad: finishPad,
@@ -72,10 +73,10 @@ export const racingCircuit = {
         gate: true,
     })),
     decor: [
-        { type: 'box', x: -36, y: 1.25, z: -30, width: 4, height: 2.5, depth: 4 },
-        { type: 'box', x: -33, y: 0.9, z: -27.5, width: 2.4, height: 1.8, depth: 2.4 },
-        { type: 'box', x: 36, y: 1.25, z: 28, width: 4, height: 2.5, depth: 4 },
-        { type: 'box', x: 33, y: 0.9, z: 25.5, width: 2.4, height: 1.8, depth: 2.4 },
+        { type: 'box', x: -4.5, y: 0.3, z: -3.5, width: 1, height: 0.6, depth: 1 },
+        { type: 'box', x: -4, y: 0.22, z: -3, width: 0.6, height: 0.45, depth: 0.6 },
+        { type: 'box', x: 4.5, y: 0.3, z: 8, width: 1, height: 0.6, depth: 1 },
+        { type: 'box', x: 4, y: 0.22, z: 7.5, width: 0.6, height: 0.45, depth: 0.6 },
     ],
     objectives: { type: 'gates' },
     pythonMission: {

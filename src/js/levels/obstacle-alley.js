@@ -1,13 +1,15 @@
 const RING_RADIUS = 3;
 const RING_TUBE = 0.25;
 
-const spawn = { x: 0, y: 1.5, z: 0, yaw: 0 };
-const missionPad = { x: -5, z: 18, radius: 3, color: 0x10b981 };
+const spawn = { x: 0, y: 1, z: 0, yaw: 0 };
+const missionPad = { x: -1.4, z: 6.4, radius: 3, color: 0x10b981 };
 
+// Room-scale zig-zag: 150 cm to the first gate, a 45° leg of 200 cm, then
+// straight again. Positions follow the accumulated student commands.
 const gates = [
-    { x: 0, y: 4, z: 5, yaw: 0 },
-    { x: -5, y: 4, z: 10, yaw: -Math.PI / 4 },
-    { x: -5, y: 4, z: 15, yaw: 0 },
+    { x: 0, y: 1.5, z: 1.5, yaw: 0 },
+    { x: -1.4, y: 1.5, z: 2.9, yaw: -Math.PI / 4 },
+    { x: -1.4, y: 1.5, z: 4.9, yaw: 0 },
 ];
 
 export const obstacleAlley = {
@@ -16,8 +18,8 @@ export const obstacleAlley = {
     order: 3,
     defaultTheme: 'daylight',
     spawn,
-    bounds: { halfSize: 30, ceiling: 30 },
-    ground: { size: 80, divisions: 32 },
+    bounds: { halfSize: 7, ceiling: 4 },
+    ground: { size: 16, divisions: 32 },
     // Metric test pavilion: ruled walls/floor, height rulers and a marked helipad.
     environment: { type: 'pavilion' },
     landingPad: { radius: 2.5, color: 0x10b981, helipad: true },
@@ -30,12 +32,12 @@ export const obstacleAlley = {
         decor: 0xC11007,
     },
     obstacles: [
-        { x: 6, z: 7.5, radius: 1.2, height: 10, kind: 'tower' },
-        { x: -11, z: 7.5, radius: 1.2, height: 10, kind: 'tower' },
-        { x: 6, z: 12.5, radius: 1.2, height: 10, kind: 'tower' },
-        { x: -11, z: 12.5, radius: 1.2, height: 10, kind: 'tower' },
-        { x: 2, z: 18, radius: 1.0, height: 8, kind: 'hazard' },
-        { x: -12, z: 18, radius: 1.0, height: 8, kind: 'hazard' },
+        { x: 1.5, z: 1.9, radius: 0.4, height: 2.5, kind: 'tower' },
+        { x: -3, z: 1.9, radius: 0.4, height: 2.5, kind: 'tower' },
+        { x: 1.5, z: 3.9, radius: 0.4, height: 2.5, kind: 'tower' },
+        { x: -3, z: 3.9, radius: 0.4, height: 2.5, kind: 'tower' },
+        { x: -0.5, z: 6.4, radius: 0.3, height: 2, kind: 'hazard' },
+        { x: -2.8, z: 6.4, radius: 0.3, height: 2, kind: 'hazard' },
     ],
     rings: gates.map((gate) => ({
         ...gate,
@@ -44,8 +46,8 @@ export const obstacleAlley = {
         gate: true,
     })),
     decor: [
-        { type: 'box', x: -18, y: 4, z: 10, width: 5, height: 8, depth: 5 },
-        { type: 'box', x: 18, y: 4, z: 10, width: 5, height: 8, depth: 5 },
+        { type: 'box', x: -5, y: 1, z: 2.9, width: 1.2, height: 2, depth: 1.2 },
+        { type: 'box', x: 5, y: 1, z: 2.9, width: 1.2, height: 2, depth: 1.2 },
     ],
     objectives: { type: 'gates' },
     pythonMission: {
