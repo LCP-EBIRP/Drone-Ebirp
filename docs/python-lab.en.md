@@ -2,7 +2,7 @@
 
 # Teacher's Guide — Python Lab
 
-This guide accompanies **AERO-SIM 1.11.0** and the **Python Code** mode. The goal is to use the simulator to teach programming with Python, drones and concrete objectives, without needing real hardware.
+This guide accompanies **AERO-LAB 0.2.0** (web AERO-SIM 1.11.0) and the **Python Code** mode. The goal is to teach Python programming with drones and concrete objectives — in the simulator or on a real drone.
 
 ## 1. What students learn
 
@@ -135,14 +135,12 @@ tello.connect()
 tello.set_speed(100)
 tello.takeoff()
 
-tello.move_up(300)
-tello.move_forward(400)
-tello.move_up(100)
-tello.move_forward(400)
-tello.move_up(100)
-tello.move_forward(400)
+tello.move_up(50)
+tello.move_forward(150)
+tello.move_forward(150)
+tello.move_forward(150)
 
-tello.move_forward(300)
+tello.move_forward(150)
 
 tello.land()
 tello.end()
@@ -150,9 +148,9 @@ tello.end()
 
 Notes:
 
-- `move_up(300)` takes the drone from takeoff height up to the first gate.
-- The next two `move_up(100)` calls follow the gates as they rise.
-- The last `move_forward(300)` takes the drone from the third gate to the green pad.
+- `move_up(50)` takes the drone from takeoff height up to the gate height.
+- The three gates share one altitude, so only forward moves are needed between them.
+- The last `move_forward(150)` takes the drone from the third gate to the green pad.
 - `set_speed(100)` speeds up the demonstration; for a first exploration it can be left at the default value.
 
 ### Progressive hints
@@ -170,7 +168,7 @@ The **Loop Lagoon** level introduces the `for` loop with a square of four sides 
 
 Objective:
 
-> Take off, fly the 6 m square and land on the green pad.
+> Take off, fly the 3 m square and land on the green pad.
 
 Reference solution:
 
@@ -180,11 +178,10 @@ from djitellopy import Tello
 tello = Tello()
 tello.connect()
 tello.takeoff()
-tello.move_up(300)
+tello.move_up(50)
 tello.set_speed(100)
 
 for _ in range(4):
-    tello.move_forward(300)
     tello.move_forward(300)
     tello.rotate_clockwise(90)
 
@@ -204,7 +201,7 @@ Questions:
 - How many times does the loop run?
 - What happens if we use `range(3)`?
 - Why do we need to rotate 90 degrees?
-- Why are two `move_forward(300)` calls needed on each side?
+- Why is each side 300 cm long?
 
 ## 7. Function Forge — functions
 
@@ -212,7 +209,7 @@ The **Function Forge** level repeats the square at two altitudes. The same funct
 
 Objective:
 
-> Use a reusable function to repeat the square at 4 m and 11 m and land on the pad.
+> Use a reusable function to repeat the square at 150 cm and 200 cm and land on the pad.
 
 Reference solution:
 
@@ -222,19 +219,17 @@ from djitellopy import Tello
 tello = Tello()
 tello.connect()
 tello.takeoff()
-tello.move_up(300)
+tello.move_up(50)
 tello.set_speed(100)
 
 def fly_square():
     for _ in range(4):
         tello.move_forward(300)
-        tello.move_forward(300)
         tello.rotate_clockwise(90)
 
 fly_square()
 
-tello.move_up(500)
-tello.move_up(200)
+tello.move_up(50)
 fly_square()
 
 tello.land()
@@ -246,7 +241,7 @@ Progression:
 1. Complete the first lap without a function.
 2. Extract the repeated block into `fly_square()`.
 3. Call the function once and confirm the four gates.
-4. Climb 700 cm and call the function again.
+4. Climb 50 cm and call the function again.
 5. Discuss what would happen if the function were written out twice.
 
 Questions:
@@ -271,18 +266,17 @@ from djitellopy import Tello
 tello = Tello()
 tello.connect()
 tello.takeoff()
-tello.move_up(300)
+tello.move_up(50)
 tello.set_speed(100)
 
-tello.move_forward(500)
+tello.move_forward(150)
 tello.rotate_clockwise(45)
 
-tello.move_forward(500)
 tello.move_forward(200)
 tello.rotate_counter_clockwise(45)
 
-tello.move_forward(500)
-tello.move_forward(300)
+tello.move_forward(200)
+tello.move_forward(150)
 
 tello.land()
 tello.end()
@@ -320,9 +314,9 @@ tello.connect()
 tello.set_speed(100)
 tello.takeoff()
 
-altitude = 300
-step = 100
-distance = 400
+altitude = 50
+step = 50
+distance = 150
 
 tello.move_up(altitude)
 tello.move_forward(distance)
@@ -340,18 +334,18 @@ Progression:
 
 1. Fly the course with numbers written directly into the commands.
 2. Replace the numbers with `altitude`, `step` and `distance`.
-3. Change `altitude` to 350 and compare the result.
-4. Ask for a new variable, for example `pad_distance = 400`, and use it on the last advance.
+3. Change `altitude` to 100 and compare the result.
+4. Ask for a new variable, for example `pad_distance = 150`, and use it on the last advance.
 5. As an extension, turn the sequence into a `fly_gate(height, distance)` function.
 
 Questions:
 
 - Why is it better to use `distance` than to repeat `400` several times?
-- What happens if we change `step` to 50?
+- What happens if we change `step` to 25?
 - What should a variable's name explain? Give an example.
 - What is the difference between a variable and an instruction?
 
-Quiz answer: the first option — the drone climbs 200 cm instead of 300 cm, because `move_up(altitude)` reads the current value of the variable.
+Quiz answer: the first option — the drone climbs 100 cm instead of 50 cm, because `move_up(altitude)` reads the current value of the variable.
 
 ## 10. Conditional Canyon — conditionals
 
@@ -371,22 +365,22 @@ tello.connect()
 tello.set_speed(100)
 tello.takeoff()
 
-target = 400
+target = 150
 if tello.get_height() < target:
     tello.move_up(target - tello.get_height())
-tello.move_forward(400)
+tello.move_forward(150)
 
-target = 500
+target = 200
 if tello.get_height() < target:
     tello.move_up(target - tello.get_height())
-tello.move_forward(400)
+tello.move_forward(150)
 
-target = 600
+target = 250
 if tello.get_height() < target:
     tello.move_up(target - tello.get_height())
-tello.move_forward(400)
+tello.move_forward(150)
 
-tello.move_forward(400)
+tello.move_forward(150)
 
 tello.land()
 tello.end()
@@ -404,10 +398,10 @@ Questions:
 
 - Why does the block have to be indented?
 - What happens if we use `>` instead of `<`?
-- Why is it better to compute `target - tello.get_height()` than to always use `move_up(100)`?
+- Why is it better to compute `target - tello.get_height()` than to always use `move_up(50)`?
 - What other sensors could drive a decision?
 
-Quiz answer: the first option — 400 is less than 500, so the drone climbs 100 cm.
+Quiz answer: the first option — 150 is less than 200, so the drone climbs 50 cm.
 
 ## 11. Sensor Summit — while and sensors
 
@@ -428,26 +422,25 @@ tello.connect()
 tello.set_speed(100)
 tello.takeoff()
 
-target = 400
+target = 150
 while tello.get_height() < target:
     tello.move_up(50)
     time.sleep(0.1)
-tello.move_forward(300)
-tello.move_forward(300)
+tello.move_forward(150)
 
-target = 700
+target = 200
 while tello.get_height() < target:
     tello.move_up(50)
     time.sleep(0.1)
-tello.move_forward(400)
+tello.move_forward(150)
 
-target = 1000
+target = 250
 while tello.get_height() < target:
     tello.move_up(50)
     time.sleep(0.1)
-tello.move_forward(400)
+tello.move_forward(150)
 
-tello.move_forward(200)
+tello.move_forward(150)
 
 tello.land()
 tello.end()
@@ -458,7 +451,7 @@ Progression:
 1. Climb with a fixed number of steps and compare with the `get_height()` reading.
 2. Introduce `while tello.get_height() < target:`.
 3. Place `move_up(50)` and `time.sleep(0.1)` inside the loop.
-4. Repeat for 400, 700 and 1000, advancing out of each gate's plane before climbing.
+4. Repeat for 150, 200 and 250, advancing to the next gate before climbing.
 5. Discuss what happens if the condition never becomes false.
 6. As an extension, print the height on every iteration with `print(tello.get_height())`.
 
@@ -470,7 +463,7 @@ Questions:
 - How can we avoid an infinite loop?
 - What other sensors can drive the mission?
 
-Quiz answer: the first option — if the height is already 400 and the target is 400, the condition `400 < 400` is false and the block does not run.
+Quiz answer: the first option — if the height is already 150 and the target is 150, the condition `150 < 150` is false and the block does not run.
 
 ## 12. Sensors and conditionals
 
@@ -535,7 +528,7 @@ Activities:
 
 ## 14. Racing Circuit — loops and mission pads
 
-The **Racing Circuit** combines everything that came before: a four-gate slalom down a corridor of towers, inside the metric pavilion. The gates are 800 cm apart and alternate right/left of the centre line; pad 2 (green) waits at the finish, 3800 cm ahead.
+The **Racing Circuit** combines everything that came before: a four-gate slalom down a corridor of towers, inside the metric pavilion. The gates are 150 cm apart and alternate right/left of the centre line; pad 2 (green) waits at the finish, 100 cm past the last gate.
 
 ### Reference solution
 
@@ -546,20 +539,19 @@ tello = Tello()
 tello.connect()
 tello.set_speed(100)
 tello.takeoff()
-tello.move_up(150)              # gate height: 250 cm
+tello.move_up(50)               # gate height: 150 cm
 
 for gate in range(4):
-    tello.move_forward(80)
+    tello.move_forward(150)
     if gate == 0:
-        tello.move_right(30)
+        tello.move_right(50)
     elif gate == 1:
-        tello.move_left(60)
+        tello.move_left(100)
     elif gate == 2:
-        tello.move_right(60)
+        tello.move_right(100)
     # gate 3: no correction needed
 
-tello.move_left(30)             # centre on the corridor
-tello.move_forward(60)          # towards the finish pad
+tello.move_forward(100)         # towards the finish pad
 
 if tello.get_mission_pad_id() == 2:
     print("Finish confirmed!")
@@ -572,7 +564,7 @@ tello.end()
 
 ### Progressive hints
 
-- Sketching the route on paper first avoids swapped corrections: right 300, left 600, right 600, left 300.
+- Sketching the route on paper first avoids swapped corrections: right 50, left 100, right 100.
 - The drone keeps its heading for the whole course (it never rotates), so `move_right()` is always the same side.
 - If the drone clips a tower, checking the drift with `get_mission_pad_distance_x()` helps to understand where it was.
 
@@ -589,24 +581,27 @@ tello = Tello()
 tello.connect()
 tello.set_speed(100)
 tello.takeoff()
-tello.move_up(100)              # gate height: 200 cm
+tello.move_up(50)               # gate height: 150 cm
 
-for _ in range(6):              # 3000 cm to the aisle B entrance
-    tello.move_forward(500)
+for _ in range(7):              # 700 cm to the aisle B entrance
+    tello.move_forward(100)
 
 tello.rotate_clockwise(90)      # align with the aisle
-for _ in range(5):              # 2400 cm to code A
-    tello.move_forward(480)
+for _ in range(6):              # 600 cm to code A
+    tello.move_forward(100)
 print("Code A:", tello.get_mission_pad_id())   # 2
 
 tello.rotate_clockwise(180)     # half turn
-for _ in range(10):             # 4800 cm to code B
-    tello.move_forward(480)
+for _ in range(12):             # 1200 cm to code B
+    tello.move_forward(100)
 print("Code B:", tello.get_mission_pad_id())   # 3
 
 tello.rotate_counter_clockwise(90)   # heading home
-for _ in range(6):              # 3000 cm back to the dock
-    tello.move_forward(500)
+for _ in range(7):              # 700 cm towards the dock side
+    tello.move_forward(100)
+tello.rotate_counter_clockwise(90)   # align with the dock
+for _ in range(6):              # 600 cm to the dock
+    tello.move_forward(100)
 
 if tello.get_mission_pad_id() == 1:
     print("Home!")
@@ -616,8 +611,8 @@ tello.end()
 
 ### Progressive hints
 
-- The drone never changes lane: it flies at 200 cm and at z = -200 cm (the aisle B line) the whole time.
-- Turns add up: 90 (right) + 180 (half turn) - 90 = the heading back to the dock.
+- The drone never changes lane: it flies at 150 cm and at z = -50 cm (the aisle B line) the whole time.
+- Turns add up: 90 (right) + 180 (half turn) - 90 - 90 = the heading home, flown as two legs: 700 cm and then 600 cm.
 - The landing only counts on the dock pad — confirming `get_mission_pad_id() == 1` before `land()` is the mission's safety net.
 
 ## 16. Mission pads
@@ -735,6 +730,21 @@ In the desktop application, the **Real drone** button on the Python Lab toolbar 
 - `get_height()` uses the drone's telemetry; `get_mission_pad_id()` returns `-1` when no mission pad is visible.
 - FPV video is not available in real-drone mode.
 - Running the script in the simulation first, and on the real drone afterwards, is recommended.
+
+### Real-flight limits (0.2.0)
+
+- When the mode is enabled, the dialog asks for the **maximum room height** (250 cm by default, 100–1000 cm). Climbs beyond that value are blocked before reaching the drone, with a clear message in the console and an on-screen warning.
+- Take-off is **blocked** when the battery is below 20 %, with the percentage shown in the message.
+- The Python Lab levels fly below 250 cm; the **Free flight** levels marked as "simulation only" are large arenas, not meant for a real classroom.
+- The drone answers `takeoff` only after stabilising (it can take about 7 s) and hovers about **60 cm** above the ground (the simulation uses 100 cm). Confirm the height with `get_height()`.
+
+### Outside the lab: tips for the real djitellopy library
+
+When using the `djitellopy` library in your own scripts, outside the application, there are pitfalls the lab already avoids:
+
+- Do not call `tello.end()` and then create another `Tello()` in the same process: `end()` deletes the library's global registry and the old object deletes it again when it is collected, causing `KeyError: '192.168.10.1'` on the next `connect()`. Keep the object references alive (or run each flight in a new process).
+- Drone replies arrive in a shared queue; late or duplicated replies misalign the command sequence. In the lab, the backend drops replies with no pending command and never retransmits flight commands — in your own script, avoid resending `takeoff`/`land` when there is no reply: check the height with `get_height()` first.
+- Whenever the drone stops responding to everything, power-cycle it and reconnect the Wi-Fi.
 
 ### No drone? Test mode
 
