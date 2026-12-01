@@ -21,6 +21,7 @@ const ERROR_TOAST_KEYS = {
     takeoff_landed: 'python.drone.error.takeoffLanded',
     takeoff_refused: 'python.drone.error.takeoffRefused',
     takeoff_failed: 'python.drone.error.takeoffFailed',
+    low_battery_flight: 'python.drone.error.lowBatteryFlight',
     airborne: 'python.drone.error.airborne',
     altitude_limit: 'python.drone.error.altitudeLimit',
 };
@@ -327,6 +328,18 @@ function handleLinkEvent(event) {
         case 'command:retrying':
             linkBusy = true;
             appendConsole(t('python.drone.console.commandRetrying'));
+            break;
+        case 'command:verified':
+            linkBusy = false;
+            appendConsole(t('python.drone.console.commandVerified'));
+            break;
+        case 'battery:low':
+            appendConsole(t('python.drone.console.batteryLow', { battery: event.battery }), { error: true });
+            showToast('python.drone.toast.batteryLow', 'warning', { battery: event.battery });
+            break;
+        case 'battery:critical':
+            appendConsole(t('python.drone.console.batteryCritical', { battery: event.battery }), { error: true });
+            showToast('python.drone.toast.batteryCritical', 'warning', { battery: event.battery });
             break;
         case 'recovering':
             commandPhase = null;

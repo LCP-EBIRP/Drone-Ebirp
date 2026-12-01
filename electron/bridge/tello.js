@@ -3,14 +3,12 @@
 // port 8890 (state packet, ~5x per second). Implements the DroneBackend
 // contract (see backend.js).
 //
-// Flight commands (takeoff, land, emergency, moves, rotations) are never
-// retransmitted: a late reply does not mean the command failed, and a repeated
-// takeoff reaches the drone as a second command. Take-off is special: its ack
-// is only an early refusal signal, while the height sensor confirms the drone
-// actually climbed — the drone can answer 'ok' late (or lose the reply) and
-// still take off. After a timed-out command the drone is checked through its
-// telemetry, and a stale reply is skipped before the next command. Commands
-// run one at a time, in order.
+// Flight commands are retransmitted only when telemetry proves the drone did
+// not execute them: the ack arrives after the motion finishes, so a lost reply
+// is not proof of failure, and repeating blindly would double a rotation or a
+// move. Take-off is confirmed by the height sensor. Commands run one at a
+// time, with a settle gap; the link is considered alive while state packets
+// keep arriving.
 //
 // Simulator scripts do not sleep between moves, so movement commands resolve
 // only after the estimated flight duration, keeping the same timing the
@@ -27,8 +25,11 @@ const LOCAL_HOST = process.env.AERO_TELLO_LOCAL_HOST || undefined;
 const COMMAND_PORT = 8889;
 const STATE_PORT = 8890;
 const RESPONSE_TIMEOUT_MS = 5000;
-const FLIGHT_TIMEOUT_MS = 20000;
-const FLIGHT_TIMEOUT_MARGIN_MS = 10000;
+// Movement commands reply only after finishing, so the timeout must fit the
+// motion. A shorter floor surfaces a lost packet quickly; telemetry then
+// decides whether the command actually ran.
+const FLIGHT_TIMEOUT_MS = 12000;
+const FLIGHT_TIMEOUT_MARGIN_MS = 5000;
 const RETRIES = 2;
 const MOVE_MARGIN_S = 1.0;
 const LAND_DURATION_S = 4.0;
@@ -56,17 +57,15 @@ const HOVER_STABLE_MS = 1500;
 // A rejected stick command ('error not joystick') was not executed, so one
 // delayed retry is safe.
 const STICK_RETRY_DELAY_MS = 2000;
-// The SDK drops commands sent back to back (djitellopy waits 0.1 s between them).
-const COMMAND_GAP_MS = 100;
+// The SDK ignores commands sent less than 0.1 s apart; 0.2 s leaves room for
+// Wi-Fi jitter and for the previous command to settle.
+const COMMAND_GAP_MS = 200;
 // Fast probes: a dead link must be detected in seconds, not quarter-minutes.
 // The recovery ladder below revives a silent-but-alive drone with a fresh
 // handshake, so a single lost probe is enough to trigger it.
 const RESYNC_TIMEOUT_MS = 2000;
 const BIND_RETRIES = 2;
 const BIND_RETRY_DELAY_MS = 500;
-// Keeps the command session warm while scripts idle and feeds the automatic
-// recovery when the drone goes silent.
-const KEEPALIVE_INTERVAL_MS = 10000;
 // Take-off is confirmed by telemetry, not by the ack: the drone can answer
 // 'ok' late (or lose the reply) and still climb. The ack is only used to
 // detect an explicit refusal quickly.
@@ -76,6 +75,22 @@ const TAKEOFF_RETRY_DELAY_MS = 1500;
 // State packets arrive ~5x per second; older telemetry means the drone
 // itself went quiet (as opposed to being busy on the command port).
 const TELEMETRY_FRESH_MS = 2500;
+// A movement command's reply only arrives after the motion finishes, so a lost
+// reply does not mean a lost command. Before retransmitting, watch the
+// telemetry for the motion; repeat only when the drone clearly did not move.
+const MOTION_VERIFY_MS = 2500;
+const MOTION_VERIFY_FRACTION = 0.5;
+// Pause before land so the SDK does not swallow the command (the reference
+// client needed the same settle before landing).
+const LAND_SETTLE_MS = 400;
+// Open a session from the state stream: a lost 'command' ack must not fail a
+// run while the drone is alive and streaming telemetry.
+const HANDSHAKE_ACK_TIMEOUT_MS = 2000;
+const OPEN_SESSION_STATE_WAIT_MS = 2500;
+// Real-flight battery guards: warn early and land before the drone protects
+// itself (it auto-lands near 10%).
+const BATTERY_WARN_PERCENT = 20;
+const BATTERY_LAND_PERCENT = 15;
 
 const MOVE_COMMANDS = {
     move_forward: 'forward',
@@ -154,6 +169,14 @@ function flightTimeout(seconds) {
     return Math.max(FLIGHT_TIMEOUT_MS, seconds * 1000 + FLIGHT_TIMEOUT_MARGIN_MS);
 }
 
+// Signed change between two headings in degrees, normalised to (-180, 180].
+function headingDelta(from, to) {
+    let delta = (to - from) % 360;
+    if (delta > 180) delta -= 360;
+    if (delta <= -180) delta += 360;
+    return delta;
+}
+
 function clampMaxAltitude(value) {
     const number = Math.round(Number(value));
     if (!Number.isFinite(number)) return DEFAULT_MAX_ALTITUDE_CM;
@@ -180,11 +203,13 @@ export class TelloBackend {
         // by integrating the body-frame velocities — the Tello has no GPS.
         this.posM = { x: 0, z: 0 };
         this.lastStateAt = 0;
-        // Link recovery: link events for the renderer, the keepalive probe
-        // timer and the re-handshake guard.
+        // Link recovery: link events for the renderer and the re-handshake
+        // guard. Battery guards for real flights.
         this.eventListeners = [];
-        this.keepaliveTimer = null;
         this.reviving = false;
+        this.batteryPercent = null;
+        this.lowBatteryWarned = false;
+        this.batteryLocked = false;
     }
 
     onState(listener) {
@@ -216,6 +241,7 @@ export class TelloBackend {
             this.posM.z += (forward * cos - right * sin) * dt;
         }
         this.state = { ...state, mx: this.posM.x, mz: this.posM.z };
+        this.checkBattery(this.state);
         for (const listener of this.stateListeners) listener(this.state);
     }
 
@@ -254,14 +280,21 @@ export class TelloBackend {
             return this.withFlight(stateBound);
         }
 
-        const activated = await this.transmit('command');
-        if (!activated.ok) {
+        // The handshake ack can be lost while the drone keeps streaming state.
+        // Accept the session when either arrives: a single lost 'ok' must not
+        // fail the whole run.
+        const activated = await this.transmit('command', {
+            retries: 0,
+            timeout: HANDSHAKE_ACK_TIMEOUT_MS,
+        });
+        if (!activated.ok && !(await this.waitForState(OPEN_SESSION_STATE_WAIT_MS))) {
             await this.closeSockets();
             return this.withFlight(activated);
         }
 
         this.connected = true;
-        this.startKeepalive();
+        this.batteryLocked = false;
+        this.lowBatteryWarned = false;
         return droneOk('ok', this.flightActive);
     }
 
@@ -316,15 +349,8 @@ export class TelloBackend {
 
     // Sends one command and waits for an accepted reply. Retransmits only when
     // the caller allows it (queries and the handshake). On final timeout the
-    // command is marked stale so the next command re-synchronises first —
-    // background probes pass markStale: false so a single lost keepalive does
-    // not poison the session.
-    sendAndWait(text, {
-        retries = RETRIES,
-        timeout = RESPONSE_TIMEOUT_MS,
-        accept = isPrintableReply,
-        markStale = true,
-    } = {}) {
+    // command is marked stale so the next command re-synchronises first.
+    sendAndWait(text, { retries = RETRIES, timeout = RESPONSE_TIMEOUT_MS, accept = isPrintableReply } = {}) {
         return new Promise((resolve) => {
             const socket = this.ensureCommandSocket();
             if (!socket) {
@@ -359,7 +385,7 @@ export class TelloBackend {
                         attempt(remaining - 1);
                         return;
                     }
-                    if (markStale) this.staleReply = true;
+                    this.staleReply = true;
                     resolve({ ok: false, code: 'timeout' });
                 }, timeout);
 
@@ -450,13 +476,100 @@ export class TelloBackend {
         return this.transmit(text, { retries: 0, timeout });
     }
 
-    // A stick command sent while the drone is still settling is rejected with
-    // 'error not joystick' and nothing executes, so one delayed retry is safe.
-    async retryNotJoystick(result, run) {
-        if (!isNotJoystick(result)) return result;
+    // Captures the telemetry baseline used to tell whether a timed-out command
+    // actually executed.
+    captureMotion() {
+        const state = this.state;
+        return {
+            yaw: state?.yaw,
+            tof: state?.tof,
+            mx: state?.mx,
+            mz: state?.mz,
+        };
+    }
+
+    // Fraction (0..1) of the expected motion visible in the latest telemetry.
+    motionFraction({ kind, amount }, baseline) {
+        const state = this.state;
+        const magnitude = Math.abs(amount);
+        if (!state || !magnitude) return null;
+        if (kind === 'yaw') {
+            if (typeof baseline.yaw !== 'number' || typeof state.yaw !== 'number') return null;
+            return (headingDelta(baseline.yaw, state.yaw) * Math.sign(amount)) / magnitude;
+        }
+        if (kind === 'altitude') {
+            if (typeof baseline.tof !== 'number' || typeof state.tof !== 'number') return null;
+            return ((state.tof - baseline.tof) * Math.sign(amount)) / magnitude;
+        }
+        if (kind === 'horizontal') {
+            if (typeof baseline.mx !== 'number' || typeof state.mx !== 'number') return null;
+            const dx = state.mx - baseline.mx;
+            const dz = (state.mz ?? 0) - (baseline.mz ?? 0);
+            return Math.hypot(dx, dz) / magnitude;
+        }
+        return null;
+    }
+
+    async motionConfirmed(expectation, baseline) {
+        const deadline = Date.now() + MOTION_VERIFY_MS;
+        while (Date.now() < deadline) {
+            const fraction = this.motionFraction(expectation, baseline);
+            if (fraction !== null && fraction >= MOTION_VERIFY_FRACTION) return true;
+            await sleep(0.2);
+        }
+        return false;
+    }
+
+    // Flight commands reply only after finishing, so a lost reply is not proof
+    // of a lost command. Verify the motion in telemetry first and retransmit
+    // once only when the drone clearly did not execute it.
+    async executeFlightCommand(text, timeout, expectation) {
+        const baseline = this.captureMotion();
+        let result = await this.transmit(text, { retries: 0, timeout });
+        if (result.ok) return result;
+
+        if (isNotJoystick(result)) {
+            // The flight controller was not ready: nothing executed.
+            this.emitEvent('command:retrying');
+            await sleep(STICK_RETRY_DELAY_MS / 1000);
+            return this.transmit(text, { retries: 0, timeout });
+        }
+
+        if (result.code !== 'timeout') return result;
+
+        if (await this.motionConfirmed(expectation, baseline)) {
+            this.emitEvent('command:verified');
+            return { ok: true, reply: 'verified' };
+        }
+        // Without fresh telemetry the motion cannot be verified; repeating
+        // blindly could double a rotation or a move.
+        if (!this.telemetryFresh()) return result;
+
         this.emitEvent('command:retrying');
         await sleep(STICK_RETRY_DELAY_MS / 1000);
-        return run();
+        result = await this.transmit(text, { retries: 0, timeout });
+        if (result.ok) return result;
+        if (result.code === 'timeout' && await this.motionConfirmed(expectation, baseline)) {
+            this.emitEvent('command:verified');
+            return { ok: true, reply: 'verified' };
+        }
+        return result;
+    }
+
+    // A lost land reply is not proof the drone is still flying: watch the
+    // height sensor before sending a second land.
+    async waitForLanding(baselineTof) {
+        const deadline = Date.now() + MOTION_VERIFY_MS;
+        while (Date.now() < deadline) {
+            if (this.state && !this.looksAirborne()) return true;
+            const tof = this.state?.tof;
+            if (typeof baselineTof === 'number' && typeof tof === 'number'
+                && baselineTof - tof >= Math.min(20, Math.max(5, baselineTof * 0.4))) {
+                return true;
+            }
+            await sleep(0.2);
+        }
+        return false;
     }
 
     sendWithoutReply(text) {
@@ -481,6 +594,14 @@ export class TelloBackend {
         if (!this.connected) return droneFail('unconnected', this.flightActive);
         if (this.staleReply && !(await this.recoverLink())) {
             return droneFail('unconnected', this.flightActive);
+        }
+
+        const isFlightCommand = method === 'takeoff' || method === 'send_rc_control'
+            || method in MOVE_COMMANDS || method in ROTATE_COMMANDS;
+        if (this.batteryLocked && isFlightCommand) {
+            return droneFail('low_battery_flight', this.flightActive, {
+                battery: this.batteryPercent,
+            });
         }
 
         if (method === 'takeoff') return this.takeoff();
@@ -524,11 +645,15 @@ export class TelloBackend {
                 }
             }
             const seconds = distance / this.speedCmS;
-            let result = await this.flightCommand(`${MOVE_COMMANDS[method]} ${distance}`, flightTimeout(seconds));
-            result = await this.retryNotJoystick(result, () => this.flightCommand(
+            const vertical = method === 'move_up' || method === 'move_down';
+            const expectation = vertical
+                ? { kind: 'altitude', amount: method === 'move_up' ? distance : -distance }
+                : { kind: 'horizontal', amount: distance / 100 };
+            const result = await this.executeFlightCommand(
                 `${MOVE_COMMANDS[method]} ${distance}`,
-                flightTimeout(seconds)
-            ));
+                flightTimeout(seconds),
+                expectation
+            );
             if (!result.ok) return this.withFlight(result);
             await sleep(seconds + MOVE_MARGIN_S);
             return droneOk('ok', this.flightActive);
@@ -537,11 +662,15 @@ export class TelloBackend {
         if (ROTATE_COMMANDS[method]) {
             const degrees = Math.round(Number(args[0]) || 0);
             const seconds = degrees / ROTATE_SPEED_DEG_S;
-            let result = await this.flightCommand(`${ROTATE_COMMANDS[method]} ${degrees}`, flightTimeout(seconds));
-            result = await this.retryNotJoystick(result, () => this.flightCommand(
+            const expectation = {
+                kind: 'yaw',
+                amount: method === 'rotate_clockwise' ? degrees : -degrees,
+            };
+            const result = await this.executeFlightCommand(
                 `${ROTATE_COMMANDS[method]} ${degrees}`,
-                flightTimeout(seconds)
-            ));
+                flightTimeout(seconds),
+                expectation
+            );
             if (!result.ok) return this.withFlight(result);
             await sleep(seconds + MOVE_MARGIN_S);
             return droneOk('ok', this.flightActive);
@@ -643,6 +772,30 @@ export class TelloBackend {
         return this.lastStateAt > 0 && Date.now() - this.lastStateAt < maxAgeMs;
     }
 
+    // Real-flight battery guards: the Tello protects itself near 10%, which
+    // looks like a silent command loss, so warn first and land with margin.
+    checkBattery(state) {
+        const battery = Number(state?.bat);
+        if (!Number.isFinite(battery)) return;
+        this.batteryPercent = battery;
+
+        if (battery <= BATTERY_WARN_PERCENT && !this.lowBatteryWarned) {
+            this.lowBatteryWarned = true;
+            this.emitEvent('battery:low', { battery });
+        } else if (battery > BATTERY_WARN_PERCENT + 2) {
+            this.lowBatteryWarned = false;
+        }
+
+        if (battery <= BATTERY_LAND_PERCENT && !this.batteryLocked) {
+            this.batteryLocked = true;
+            this.emitEvent('battery:critical', { battery });
+            if (this.flightActive) {
+                // Serialized behind any running command: it never overlaps it.
+                this.enqueue(() => this.land()).catch(() => {});
+            }
+        }
+    }
+
     // Take-off completes only when the height sensor sees the drone in the
     // air AND holding a steady altitude. Confirming on the first centimetres
     // lets scripts send stick commands while the flight controller is still
@@ -672,11 +825,49 @@ export class TelloBackend {
     }
 
     async land() {
-        const result = await this.flightCommand('land');
-        if (!result.ok) return this.withFlight(result);
-        this.flightActive = false;
-        await sleep(LAND_DURATION_S);
-        return droneOk('ok', false);
+        // Let the previous command settle: the SDK ignores commands sent less
+        // than 0.1 s apart, and a swallowed land looks like an unresponsive
+        // drone until an internal retry fires.
+        await sleep(LAND_SETTLE_MS / 1000);
+
+        let result = await this.flightCommand('land');
+        if (result.ok) {
+            this.flightActive = false;
+            await sleep(LAND_DURATION_S);
+            return droneOk('ok', false);
+        }
+
+        // 'error' usually means the drone is already on the ground.
+        if (result.code === 'drone_error' && this.telemetryFresh() && !this.looksAirborne()) {
+            this.flightActive = false;
+            return droneOk('ok', false);
+        }
+
+        if (result.code === 'timeout') {
+            // The land may have executed even though the reply was lost: watch
+            // the height sensor before sending a second land.
+            const baselineTof = this.state?.tof;
+            if (await this.waitForLanding(baselineTof)) {
+                this.flightActive = false;
+                this.emitEvent('command:verified');
+                await sleep(LAND_DURATION_S);
+                return droneOk('ok', false);
+            }
+            this.emitEvent('command:retrying');
+            await sleep(STICK_RETRY_DELAY_MS / 1000);
+            result = await this.flightCommand('land');
+            if (result.ok) {
+                this.flightActive = false;
+                await sleep(LAND_DURATION_S);
+                return droneOk('ok', false);
+            }
+            if (result.code === 'drone_error' && this.telemetryFresh() && !this.looksAirborne()) {
+                this.flightActive = false;
+                return droneOk('ok', false);
+            }
+        }
+
+        return this.withFlight(result);
     }
 
     // Lands if needed, then closes the session so the next connect starts clean.
@@ -688,7 +879,7 @@ export class TelloBackend {
             // The drone refuses land when telemetry already shows it on the
             // ground: the session can then end cleanly.
             const refusedOnGround = !landing.ok && landing.code === 'drone_error'
-                && this.state !== null && !this.looksAirborne();
+                && this.telemetryFresh() && !this.looksAirborne();
             if (!landing.ok && !refusedOnGround) return landing;
             if (landing.ok && !(await this.waitUntilGrounded())) {
                 this.flightActive = true;
@@ -791,34 +982,10 @@ export class TelloBackend {
     }
 
     async closeSockets() {
-        this.stopKeepalive();
         const sockets = [this.commandSocket, this.stateSocket].filter(Boolean);
         this.commandSocket = null;
         this.stateSocket = null;
         await Promise.all(sockets.map((socket) => new Promise((resolve) => socket.close(resolve))));
-    }
-
-    // Keeps the command session warm while scripts idle and gives the
-    // recovery ladder an early "the drone went silent" signal: a lost probe
-    // marks the link stale, so the next real command recovers right away.
-    startKeepalive() {
-        this.stopKeepalive();
-        this.keepaliveTimer = setInterval(() => {
-            if (!this.connected || !this.commandSocket) return;
-            this.enqueue(() => this.transmit('battery?', {
-                accept: isNumericReply,
-                retries: 0,
-                timeout: RESYNC_TIMEOUT_MS,
-                markStale: false,
-            })).catch(() => {});
-        }, KEEPALIVE_INTERVAL_MS);
-    }
-
-    stopKeepalive() {
-        if (this.keepaliveTimer) {
-            clearInterval(this.keepaliveTimer);
-            this.keepaliveTimer = null;
-        }
     }
 
     close() {
@@ -830,7 +997,6 @@ export class TelloBackend {
         this.posM.x = 0;
         this.posM.z = 0;
         this.lastStateAt = 0;
-        this.stopKeepalive();
         return this.closeSockets();
     }
 }

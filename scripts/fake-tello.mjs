@@ -43,11 +43,15 @@ const state = {
     failLand: false,
     failTakeoff: false,
     takeoffAckLost: false,
+    commandAckLost: false,
     neverLift: false,
     liftDelayMs: 0,
     notJoystick: false,
+    rotateAckLost: false,
+    rotateDrop: false,
     heightCm: 0,
     targetHeightCm: 0,
+    yawDeg: 0,
     battery: 85,
     client: null,
 };
@@ -82,9 +86,18 @@ function handleToggle(text) {
     if (text === 'test_ok_takeoff') { state.failTakeoff = false; return true; }
     if (text === 'test_takeoff_ack_lost') { state.takeoffAckLost = true; return true; }
     if (text === 'test_takeoff_ack_ok') { state.takeoffAckLost = false; return true; }
+    if (text === 'test_command_ack_lost') { state.commandAckLost = true; return true; }
+    if (text === 'test_command_ack_ok') { state.commandAckLost = false; return true; }
     if (text === 'test_never_lift') { state.neverLift = true; return true; }
     if (text === 'test_always_lift') { state.neverLift = false; return true; }
     if (text === 'test_not_joystick') { state.notJoystick = true; return true; }
+    if (text === 'test_rotate_ack_lost') { state.rotateAckLost = true; return true; }
+    if (text === 'test_rotate_ack_ok') { state.rotateAckLost = false; return true; }
+    if (text === 'test_rotate_drop') { state.rotateDrop = true; return true; }
+    if (text.startsWith('test_battery ')) {
+        state.battery = Math.max(0, Math.min(100, Math.round(Number(text.split(' ')[1]) || 0)));
+        return true;
+    }
     if (text.startsWith('test_lift_delay ')) {
         state.liftDelayMs = Math.max(0, Number(text.split(' ')[1]) || 0);
         return true;
@@ -132,6 +145,8 @@ function handleCommand(text, rinfo) {
             return;
         }
         if (/^(cw|ccw)\b/.test(text)) {
+            const degrees = Number(text.split(' ')[1]) || 0;
+            const signed = text.startsWith('cw') ? degrees : -degrees;
             if (state.notJoystick) {
                 // One-shot: the retry accepts the command, like a drone that
                 // finished settling a moment later.
@@ -139,7 +154,23 @@ function handleCommand(text, rinfo) {
                 reply('error not joystick', rinfo);
                 return;
             }
+            if (state.rotateDrop) {
+                // Lost packet: no motion and no reply. The retry executes.
+                state.rotateDrop = false;
+                return;
+            }
+            state.yawDeg = ((state.yawDeg + signed) % 360 + 360) % 360;
+            if (state.rotateAckLost) {
+                // Executed, but the reply never arrives: the backend must
+                // confirm the yaw change instead of rotating twice.
+                state.rotateAckLost = false;
+                return;
+            }
             reply('ok', rinfo);
+            return;
+        }
+        if (text === 'command') {
+            if (!state.commandAckLost) reply('ok', rinfo);
             return;
         }
         reply(text.endsWith('?') ? queryReply(text) : 'ok', rinfo);
@@ -166,7 +197,7 @@ stateSocket.bind(STATE_PORT, HOST, () => {
         // Wire format matches the real Tello: height (h) and tof in cm,
         // barometer in metres, velocities in dm/s.
         const packet = [
-            'pitch:0', 'roll:0', 'yaw:0',
+            'pitch:0', 'roll:0', `yaw:${Math.round(state.yawDeg)}`,
             'vgx:0', 'vgy:0', 'vgz:0',
             'templ:42', 'temph:45',
             `tof:${Math.round(state.heightCm)}`,

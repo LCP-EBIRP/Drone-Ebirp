@@ -738,6 +738,8 @@ Na aplicação desktop, o botão **Drone real** na barra do Python Lab liga o mo
 - O take-off é **bloqueado** se a bateria estiver abaixo de 20 %, com a percentagem na mensagem.
 - Os níveis do Python Lab voam a menos de 250 cm de altura; os níveis de **Voo livre** marcados como "só simulação" são arenas grandes, não pensadas para uma sala real.
 - O `takeoff()` só termina quando a telemetria confirma que o drone subiu e estabilizou — pode demorar cerca de 7 s, e o app mostra o estado no rodapé e na consola ("a descolar…", "à espera de que o drone suba…", "descolagem confirmada"). Só depois disso é seguro enviar rotações e movimentos. Depois de subir, paira a cerca de **60 cm** do chão (a simulação usa 100 cm). `get_height()` devolve a altura em centímetros.
+- Se a resposta de um comando de voo se perder, o laboratório confirma o movimento pela telemetria antes de repetir: uma rotação executada nunca é repetida, e um comando que o drone não executou é reenviado uma vez. O aluno vê "o drone ainda não estava pronto — a repetir o comando…" ou "a resposta perdeu-se, mas o drone executou o comando".
+- A bateria é vigiada em voo: aviso aos 20 % e aterragem automática aos 15 %, antes de o Tello se proteger sozinho perto dos 10 %.
 
 ### Fora do laboratório: dicas para a djitellopy real
 
