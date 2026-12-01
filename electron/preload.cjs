@@ -13,5 +13,10 @@ contextBridge.exposeInMainWorld('aeroDesktop', {
             ipcRenderer.on('aero:drone:state', handler);
             return () => ipcRenderer.removeListener('aero:drone:state', handler);
         },
+        onEvent: (listener) => {
+            const handler = (_event, payload) => listener(payload);
+            ipcRenderer.on('aero:drone:event', handler);
+            return () => ipcRenderer.removeListener('aero:drone:event', handler);
+        },
     },
 });

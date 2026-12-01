@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { droneState } from '../core/state.js';
-import { GROUND_HEIGHT } from '../simulation/constants.js';
+import { GROUND_HEIGHT, MIN_MOVE_DOWN_HEIGHT } from '../simulation/constants.js';
 import { getMissionPadDistanceCm, getMissionPadId } from './mission-pads.js';
 
 const DEFAULT_SPEED_CM_S = 50;
@@ -225,7 +225,10 @@ function startMove(direction, distanceCm) {
             target.y += distance;
             break;
         case 'down':
-            target.y = Math.max(GROUND_HEIGHT, target.y - distance);
+            // Never target the floor exactly: the reach check would finish the
+            // move a few centimetres above the ground with motors armed.
+            // land() is responsible for the final touch-down.
+            target.y = Math.max(MIN_MOVE_DOWN_HEIGHT, target.y - distance);
             break;
         default:
             throw new TelloCommandError(`Unknown movement direction: ${direction}`, 'unsupported');
@@ -341,6 +344,9 @@ export function executeTelloCommand(method, args = []) {
                 return Promise.resolve('ok');
 
             case 'emergency':
+                // Reject any pending move first so a running script unblocks
+                // deterministically instead of waiting for the crash path.
+                failCommand('Emergency stop.', 'aborted');
                 flightActive = false;
                 rcState.ttl = 0;
                 setHoverSticks();

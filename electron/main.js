@@ -182,20 +182,27 @@ function broadcastDroneState(state) {
     }
 }
 
+function broadcastDroneEvent(event) {
+    for (const win of BrowserWindow.getAllWindows()) {
+        win.webContents.send('aero:drone:event', event);
+    }
+}
+
 function setupDroneIpc() {
-    ipcMain.handle('aero:drone:connect', (_event, payload) => {
+    ipcMain.handle('aero:drone:connect', async (_event, payload) => {
         const type = payload?.type || 'tello';
         const BackendClass = DRONE_BACKENDS[type];
         if (!BackendClass) {
             return { ok: false, code: 'unknown_backend', flightActive: false };
         }
         if (droneBackend && droneBackend.type !== type) {
-            droneBackend.close();
+            await droneBackend.close();
             droneBackend = null;
         }
         if (!droneBackend) {
             droneBackend = new BackendClass();
             droneBackend.onState(broadcastDroneState);
+            droneBackend.onEvent(broadcastDroneEvent);
         }
         return droneBackend.connect({ maxAltitudeCm: payload?.maxAltitudeCm });
     });
@@ -208,9 +215,13 @@ function setupDroneIpc() {
         return droneBackend.send(method, Array.isArray(args) ? args : []);
     });
 
-    ipcMain.handle('aero:drone:close', () => {
-        droneBackend?.close();
-        droneBackend = null;
+    ipcMain.handle('aero:drone:close', async () => {
+        if (droneBackend) {
+            // Wait for the sockets to close so an immediate re-enable cannot
+            // hit a port that is still in use.
+            await droneBackend.close();
+            droneBackend = null;
+        }
         return { ok: true };
     });
 }

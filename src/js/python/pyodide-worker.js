@@ -9,6 +9,16 @@ let nextCommandId = 1;
 const pendingCommands = new Map();
 const pendingSleeps = new Set();
 
+// Shape the worker sends for every pending command once the run is stopped.
+// bridge.call also returns it directly so commands issued after the stop
+// resolve immediately instead of hanging the script forever.
+const STOP_RESULT = {
+    ok: false,
+    error: { type: 'aborted', message: 'Stopped by user.' },
+};
+
+const SLEEP_STOPPED_MESSAGE = 'Python execution stopped.';
+
 function post(message) {
     self.postMessage(message);
 }
@@ -23,13 +33,16 @@ function resolvePendingCommands(result) {
 function stopPendingSleeps() {
     for (const entry of pendingSleeps) {
         clearTimeout(entry.timer);
-        entry.reject(new Error('Python execution stopped.'));
+        entry.reject(new Error(SLEEP_STOPPED_MESSAGE));
     }
     pendingSleeps.clear();
 }
 
 const bridge = {
     call(method, argsJson) {
+        if (stopped) {
+            return Promise.resolve(JSON.stringify(STOP_RESULT));
+        }
         return new Promise((resolve) => {
             const id = nextCommandId++;
             pendingCommands.set(id, resolve);
@@ -43,6 +56,9 @@ const bridge = {
     },
 
     sleep(seconds) {
+        if (stopped) {
+            return Promise.reject(new Error(SLEEP_STOPPED_MESSAGE));
+        }
         return new Promise((resolve, reject) => {
             const entry = { reject, timer: null };
             const ms = Math.max(0, Number(seconds) || 0) * 1000;
@@ -88,9 +104,18 @@ if '/home/pyodide' not in sys.path:
 import time
 from pyodide.ffi import run_sync as _aero_run_sync
 import aero_bridge as _aero_bridge
+from djitellopy import TelloAbortedError as _aero_TelloAbortedError
 
 def _aero_sleep(seconds):
-    _aero_run_sync(_aero_bridge.sleep(float(seconds)))
+    try:
+        _aero_run_sync(_aero_bridge.sleep(float(seconds)))
+    except Exception as error:
+        # The worker rejects pending sleeps when the run is stopped. Surface
+        # that as the same abort the commands raise, so Stop always ends the
+        # script even when it is wrapped in an "except Exception" handler.
+        if 'stopped' in str(error):
+            raise _aero_TelloAbortedError('Stopped by user.')
+        raise
 
 time.sleep = _aero_sleep
 `);
@@ -113,6 +138,15 @@ can_run_sync()
         post({ type: 'ready', version: pyodide.version });
     })();
 
+    // A transient boot failure must not poison the worker: drop the cached
+    // promise and any half-initialised runtime so the next run can retry
+    // the boot from scratch. The catch keeps the rejection from surfacing
+    // as an unhandled promise warning; the caller still sees it.
+    initPromise.catch(() => {
+        initPromise = null;
+        pyodide = null;
+    });
+
     return initPromise;
 }
 
@@ -129,19 +163,32 @@ async function runScript(code) {
     running = true;
     stopped = false;
 
+    let globals = null;
     try {
-        const result = await pyodide.runPythonAsync(code);
+        // Each run gets a fresh namespace so variables cannot leak between
+        // runs. __name__ keeps `if __name__ == "__main__":` working, and the
+        // explicit filename preserves the editor's error-line diagnostics.
+        globals = pyodide.runPython('dict(__name__="__main__")');
+        const result = await pyodide.runPythonAsync(code, {
+            globals,
+            filename: '<exec>',
+        });
         if (result && typeof result.destroy === 'function') result.destroy();
         post({ type: 'finished', status: stopped ? 'stopped' : 'ok' });
     } catch (error) {
         const message = String(error?.message || error);
-        if (stopped || message.includes('KeyboardInterrupt')) {
+        if (
+            stopped
+            || message.includes('KeyboardInterrupt')
+            || message.includes('TelloAbortedError')
+        ) {
             post({ type: 'finished', status: 'stopped' });
         } else {
             post({ type: 'stderr', text: message });
             post({ type: 'finished', status: 'error', message });
         }
     } finally {
+        if (globals && typeof globals.destroy === 'function') globals.destroy();
         running = false;
     }
 }
@@ -163,10 +210,7 @@ self.onmessage = async (event) => {
 
         if (message.type === 'stop') {
             stopped = true;
-            resolvePendingCommands({
-                ok: false,
-                error: { type: 'aborted', message: 'Stopped by user.' },
-            });
+            resolvePendingCommands(STOP_RESULT);
             stopPendingSleeps();
             return;
         }

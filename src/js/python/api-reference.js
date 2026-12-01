@@ -109,8 +109,8 @@ export const TELLO_API_GROUPS = [
                 name: 'move_down',
                 signature: 'move_down(distance_cm)',
                 description: {
-                    en: 'Descend by 20–500 cm.',
-                    pt: 'Desce 20–500 cm.',
+                    en: 'Descend by 20–500 cm, but never below 20 cm above the floor: use land() for the final touch-down.',
+                    pt: 'Desce 20–500 cm, mas nunca abaixo de 20 cm do chão: usa land() para tocar o solo.',
                 },
                 example: 'tello.move_down(50)',
             },

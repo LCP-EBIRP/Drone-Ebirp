@@ -48,6 +48,15 @@ const AIRBORNE_HEIGHT = 5;
 const AIRBORNE_TOF_CM = 30;
 // The SDK drops commands sent back to back (djitellopy waits 0.1 s between them).
 const COMMAND_GAP_MS = 100;
+// Fast probes: a dead link must be detected in seconds, not quarter-minutes.
+// The recovery ladder below revives a silent-but-alive drone with a fresh
+// handshake, so a single lost probe is enough to trigger it.
+const RESYNC_TIMEOUT_MS = 2000;
+const BIND_RETRIES = 2;
+const BIND_RETRY_DELAY_MS = 500;
+// Keeps the command session warm while scripts idle and feeds the automatic
+// recovery when the drone goes silent.
+const KEEPALIVE_INTERVAL_MS = 10000;
 
 const MOVE_COMMANDS = {
     move_forward: 'forward',
@@ -147,11 +156,26 @@ export class TelloBackend {
         // by integrating the body-frame velocities — the Tello has no GPS.
         this.posM = { x: 0, z: 0 };
         this.lastStateAt = 0;
+        // Link recovery: link events for the renderer, the keepalive probe
+        // timer and the re-handshake guard.
+        this.eventListeners = [];
+        this.keepaliveTimer = null;
+        this.reviving = false;
     }
 
     onState(listener) {
         this.stateListeners.push(listener);
         if (this.state) listener(this.state);
+    }
+
+    // Link lifecycle events ('recovering', 'recovered', 'lost') for the
+    // renderer status. Telemetry keeps flowing through onState.
+    onEvent(listener) {
+        this.eventListeners.push(listener);
+    }
+
+    emitEvent(type, detail = {}) {
+        for (const listener of this.eventListeners) listener({ type, ...detail });
     }
 
     emitState(state) {
@@ -213,6 +237,7 @@ export class TelloBackend {
         }
 
         this.connected = true;
+        this.startKeepalive();
         return droneOk('ok', this.flightActive);
     }
 
@@ -235,14 +260,21 @@ export class TelloBackend {
         });
     }
 
-    bindSocket(port, attach) {
-        const socket = dgram.createSocket('udp4');
+    bindSocket(port, attach, attempt = 0) {
         return new Promise((resolve) => {
-            // Busy-port and other bind errors must not crash the main process:
-            // they resolve the connect result instead.
+            const socket = dgram.createSocket('udp4');
             socket.once('error', (err) => {
-                socket.close();
-                resolve(droneFail(err?.code === 'EADDRINUSE' ? 'busy' : 'network', this.flightActive));
+                socket.close(() => {
+                    // A session closed moments earlier can leave the port in
+                    // use for a beat: retry before giving up.
+                    if (err?.code === 'EADDRINUSE' && attempt < BIND_RETRIES) {
+                        setTimeout(() => {
+                            resolve(this.bindSocket(port, attach, attempt + 1));
+                        }, BIND_RETRY_DELAY_MS);
+                        return;
+                    }
+                    resolve(droneFail(err?.code === 'EADDRINUSE' ? 'busy' : 'network', this.flightActive));
+                });
             });
             const onBound = () => {
                 socket.removeAllListeners('error');
@@ -301,12 +333,21 @@ export class TelloBackend {
                 }, timeout);
 
                 socket.on('message', onResponse);
-                socket.send(buffer, 0, buffer.length, COMMAND_PORT, DRONE_HOST, (err) => {
-                    if (err && !settled) {
+                try {
+                    socket.send(buffer, 0, buffer.length, COMMAND_PORT, DRONE_HOST, (err) => {
+                        if (err && !settled) {
+                            detach();
+                            resolve({ ok: false, code: 'network' });
+                        }
+                    });
+                } catch {
+                    // The socket can be closed mid-flight when the session
+                    // ends; treat it like any other send failure.
+                    if (!settled) {
                         detach();
                         resolve({ ok: false, code: 'network' });
                     }
-                });
+                }
             };
 
             attempt(retries);
@@ -324,17 +365,45 @@ export class TelloBackend {
         return this.sendAndWait(text, options);
     }
 
-    // Skips any late reply left over from a timed-out command. Succeeds when
-    // the drone answers a numeric query, which no acknowledgement can match.
+    // Skips any late reply left over from a timed-out command. One fast
+    // probe: a dead link must be detected in seconds, and a silent-but-alive
+    // drone is revived by the recovery ladder below, not by this probe.
     async resync() {
-        const result = await this.transmit('battery?', { accept: isNumericReply });
+        const result = await this.transmit('battery?', {
+            accept: isNumericReply,
+            retries: 0,
+            timeout: RESYNC_TIMEOUT_MS,
+        });
         if (result.ok) this.staleReply = false;
         return result.ok;
     }
 
+    // A silent drone often ignores single commands but answers a fresh
+    // handshake. Try one automatic re-connect; if it also fails, drop the
+    // session so later commands fail fast ('unconnected') instead of paying
+    // a timeout on every call.
+    async recoverLink() {
+        if (this.reviving) return false;
+        this.reviving = true;
+        this.emitEvent('recovering');
+        try {
+            const result = await this.openSession();
+            if (result.ok) {
+                this.staleReply = false;
+                this.emitEvent('recovered');
+                return true;
+            }
+            this.connected = false;
+            this.emitEvent('lost');
+            return false;
+        } finally {
+            this.reviving = false;
+        }
+    }
+
     // Flight command: one attempt only, with a timeout that fits its duration.
     async flightCommand(text, timeout = FLIGHT_TIMEOUT_MS) {
-        if (this.staleReply && !(await this.resync())) return { ok: false, code: 'timeout' };
+        if (this.staleReply && !(await this.recoverLink())) return { ok: false, code: 'timeout' };
         return this.transmit(text, { retries: 0, timeout });
     }
 
@@ -358,7 +427,9 @@ export class TelloBackend {
         if (method === 'end') return this.endSession();
 
         if (!this.connected) return droneFail('unconnected', this.flightActive);
-        if (this.staleReply && !(await this.resync())) return droneFail('timeout', this.flightActive);
+        if (this.staleReply && !(await this.recoverLink())) {
+            return droneFail('unconnected', this.flightActive);
+        }
 
         if (method === 'takeoff') return this.takeoff();
         if (method === 'land') return this.land();
@@ -455,13 +526,22 @@ export class TelloBackend {
     }
 
     // A takeoff can fail on the host side while the drone is already climbing.
-    // The telemetry decides: if the drone is off the ground, it is landed here.
+    // The telemetry decides: only a confirmed airborne drone is auto-landed
+    // here — landing a drone that never left the ground wedges the SDK and
+    // starts the phantom "airborne" loop.
     async recoverFailedTakeoff(result) {
+        if (!this.state) return this.withFlight(result);
         if (!this.looksAirborne()) return this.withFlight(result);
 
         const landing = await this.land();
         if (landing.ok && (await this.waitUntilGrounded())) {
             return droneFail('takeoff_landed', false);
+        }
+        // A refused land while telemetry says grounded means the drone never
+        // left the ground: do not mark the session as flying on a guess.
+        if (!landing.ok && landing.code === 'drone_error' && !this.looksAirborne()) {
+            this.flightActive = false;
+            return droneFail('takeoff_refused', false);
         }
         this.flightActive = true;
         return droneFail('airborne', true);
@@ -587,10 +667,33 @@ export class TelloBackend {
     }
 
     async closeSockets() {
+        this.stopKeepalive();
         const sockets = [this.commandSocket, this.stateSocket].filter(Boolean);
         this.commandSocket = null;
         this.stateSocket = null;
         await Promise.all(sockets.map((socket) => new Promise((resolve) => socket.close(resolve))));
+    }
+
+    // Keeps the command session warm while scripts idle and gives the
+    // recovery ladder an early "the drone went silent" signal: a lost probe
+    // marks the link stale, so the next real command recovers right away.
+    startKeepalive() {
+        this.stopKeepalive();
+        this.keepaliveTimer = setInterval(() => {
+            if (!this.connected || !this.commandSocket) return;
+            this.enqueue(() => this.transmit('battery?', {
+                accept: isNumericReply,
+                retries: 0,
+                timeout: RESYNC_TIMEOUT_MS,
+            })).catch(() => {});
+        }, KEEPALIVE_INTERVAL_MS);
+    }
+
+    stopKeepalive() {
+        if (this.keepaliveTimer) {
+            clearInterval(this.keepaliveTimer);
+            this.keepaliveTimer = null;
+        }
     }
 
     close() {
@@ -598,9 +701,11 @@ export class TelloBackend {
         this.flightActive = false;
         this.staleReply = false;
         this.stateListeners = [];
+        this.eventListeners = [];
         this.posM.x = 0;
         this.posM.z = 0;
         this.lastStateAt = 0;
-        this.closeSockets();
+        this.stopKeepalive();
+        return this.closeSockets();
     }
 }

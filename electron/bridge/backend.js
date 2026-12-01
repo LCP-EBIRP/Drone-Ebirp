@@ -25,5 +25,10 @@ export class DroneBackend {
         return () => {};
     }
 
+    /** Subscribe to link lifecycle events ('recovering', 'recovered', 'lost'). */
+    onEvent() {
+        return () => {};
+    }
+
     async close() {}
 }

@@ -18,6 +18,7 @@ const ERROR_TOAST_KEYS = {
     unavailable: 'python.drone.error.unavailable',
     low_battery: 'python.drone.error.lowBattery',
     takeoff_landed: 'python.drone.error.takeoffLanded',
+    takeoff_refused: 'python.drone.error.takeoffRefused',
     airborne: 'python.drone.error.airborne',
     altitude_limit: 'python.drone.error.altitudeLimit',
 };
@@ -33,6 +34,10 @@ const CEILING_STORAGE_KEY = 'aero.droneCeilingCm';
 const DEFAULT_CEILING_CM = 250;
 const MIN_CEILING_CM = 100;
 const MAX_CEILING_CM = 1000;
+// The drone and its Wi-Fi need time after a rough session: the link retries
+// the handshake automatically instead of leaving the user clicking the button.
+const RECONNECT_RETRY_DELAY_MS = 3000;
+const RECONNECT_WINDOW_MS = 120000;
 
 function storedCeilingCm() {
     const stored = Number(localStorage.getItem(CEILING_STORAGE_KEY));
@@ -46,12 +51,20 @@ let active = false;
 let realFlightActive = false;
 let lastState = null;
 let unsubscribeState = null;
+let unsubscribeEvents = null;
+// Token that cancels a running automatic reconnect when the user turns the
+// link off, plus the flag that keeps the degraded status visible while the
+// backend re-handshakes.
+let reconnectToken = 0;
+let linkDegraded = false;
 let mockAvailable = false;
 let selectedType = 'tello';
 let selectedCeilingCm = storedCeilingCm();
 let lastMirrorSample = null;
 let mirrorSpeedMps = 0;
 let mirrorYawUnwrapped = null;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function mirrorTelemetry(state) {
     // Feed the visual mirror (see telemetry-mirror.js): one sample per
@@ -123,6 +136,13 @@ export async function runRealDroneCommand(method, args = []) {
         throw { code: 'drone_error', message: `${translateError('drone_error')} ${error?.message || ''}`.trim() };
     }
 
+    // Failed results also carry the authoritative flight state: a refused
+    // land must clear the renderer's idea of "in the air", otherwise
+    // disabling the link would skip the safety land with the drone flying.
+    if (typeof result?.flightActive === 'boolean') {
+        realFlightActive = result.flightActive;
+    }
+
     if (!result?.ok) {
         const code = result?.code || 'drone_error';
         const params = {
@@ -133,13 +153,15 @@ export async function runRealDroneCommand(method, args = []) {
             max: result?.maxAltitude,
         };
         if (WARNING_TOAST_KEYS[code]) showToast(WARNING_TOAST_KEYS[code], 'warning', params);
-        throw { code, message: translateError(code, params) };
+        // The raw drone reply ('error', a timeout, …) makes the refusal
+        // diagnosable from the Python console.
+        const reply = result?.reply ? ` (${result.reply})` : '';
+        throw { code, message: `${translateError(code, params)}${reply}` };
     }
 
-    if (typeof result.flightActive === 'boolean') {
-        realFlightActive = result.flightActive;
-        updateDroneLinkUI();
-    }
+    // A successful command is proof the link is alive again.
+    linkDegraded = false;
+    updateDroneLinkUI();
     return result.value;
 }
 
@@ -231,6 +253,44 @@ function showSetupDialog() {
     });
 }
 
+// The drone and its Wi-Fi need time after a rough session: retry the
+// handshake automatically instead of leaving the user clicking the button.
+// Turning the link off while the loop runs cancels it.
+async function connectWithRetries(type) {
+    const token = ++reconnectToken;
+    const deadline = Date.now() + RECONNECT_WINDOW_MS;
+    let attempt = 0;
+    let last = null;
+
+    while (Date.now() < deadline && reconnectToken === token) {
+        attempt += 1;
+        updateDroneLinkUI(attempt === 1 ? 'connecting' : 'retrying', { attempt });
+        last = await desktopDrone()?.connect(type, { maxAltitudeCm: selectedCeilingCm });
+        if (last?.ok || reconnectToken !== token) return last;
+        await sleep(RECONNECT_RETRY_DELAY_MS);
+    }
+    return last;
+}
+
+// Backend link events: keep the degraded status visible while the backend
+// re-handshakes, and clear it when the session is alive again.
+function handleLinkEvent(event) {
+    if (event?.type === 'recovering') {
+        linkDegraded = true;
+        updateDroneLinkUI();
+        return;
+    }
+    if (event?.type === 'lost') {
+        linkDegraded = true;
+        updateDroneLinkUI('lost');
+        return;
+    }
+    if (event?.type === 'recovered') {
+        linkDegraded = false;
+        updateDroneLinkUI();
+    }
+}
+
 async function enableDroneLink(type = 'tello') {
     const drone = desktopDrone();
     if (!drone || active) return;
@@ -238,12 +298,22 @@ async function enableDroneLink(type = 'tello') {
     selectedType = type;
     active = true;
     realFlightActive = false;
+    linkDegraded = false;
     telemetryMirror.active = true;
     updateDroneLinkUI('connecting');
 
-    const result = await drone.connect(type, { maxAltitudeCm: selectedCeilingCm });
+    const result = await connectWithRetries(type);
+
+    // The user may have turned the link off while the last attempt was
+    // still in flight.
+    if (!active) {
+        updateDroneLinkUI('off');
+        return;
+    }
+
     if (!result?.ok) {
         active = false;
+        telemetryMirror.active = false;
         updateDroneLinkUI('off');
         showToast(ERROR_TOAST_KEYS[result?.code] || 'python.drone.error.failed', 'warning');
         return;
@@ -254,6 +324,7 @@ async function enableDroneLink(type = 'tello') {
         mirrorTelemetry(state);
         updateDroneLinkUI();
     });
+    unsubscribeEvents = drone.onEvent?.(handleLinkEvent) || null;
     updateDroneLinkUI();
     showToast('python.drone.status.connected', 'success');
 }
@@ -261,6 +332,9 @@ async function enableDroneLink(type = 'tello') {
 async function disableDroneLink() {
     const drone = desktopDrone();
     active = false;
+    // Cancels a running automatic reconnect.
+    reconnectToken += 1;
+    linkDegraded = false;
 
     // Never leave the physical drone flying because the mode was turned off.
     if (drone && realFlightActive) {
@@ -274,12 +348,14 @@ async function disableDroneLink() {
 
     unsubscribeState?.();
     unsubscribeState = null;
+    unsubscribeEvents?.();
+    unsubscribeEvents = null;
     lastState = null;
     lastMirrorSample = null;
     mirrorSpeedMps = 0;
     mirrorYawUnwrapped = null;
     telemetryMirror.active = false;
-    drone?.close();
+    await drone?.close();
     updateDroneLinkUI('off');
     showToast('python.drone.consoleDisabled', 'info');
 }
@@ -313,7 +389,7 @@ export function confirmRealFlight() {
     });
 }
 
-function updateDroneLinkUI(phase) {
+function updateDroneLinkUI(phase, { attempt = 0 } = {}) {
     if (!droneButton) return;
 
     droneButton.classList.toggle('drone-link-on', active);
@@ -329,6 +405,19 @@ function updateDroneLinkUI(phase) {
     }
     if (phase === 'connecting') {
         statusElement.textContent = t('python.drone.status.connecting');
+        return;
+    }
+    if (phase === 'retrying') {
+        statusElement.textContent = t('python.drone.status.retrying', { attempt });
+        return;
+    }
+    if (phase === 'lost') {
+        statusElement.textContent = t('python.drone.status.lost');
+        return;
+    }
+
+    if (linkDegraded) {
+        statusElement.textContent = t('python.drone.status.recovering');
         return;
     }
 

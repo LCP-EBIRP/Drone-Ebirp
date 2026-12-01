@@ -5,3 +5,8 @@
 
 import { DRONE_REST_OFFSET } from '../scene/drone-models/config.js';
 export const GROUND_HEIGHT = DRONE_REST_OFFSET;
+
+// Minimum target altitude for move_down. Ending a descent exactly at
+// GROUND_HEIGHT leaves the drone hovering a few centimetres above the floor
+// with motors armed before land() runs; land() owns the final touch-down.
+export const MIN_MOVE_DOWN_HEIGHT = GROUND_HEIGHT + 0.2;

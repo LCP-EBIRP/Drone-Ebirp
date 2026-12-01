@@ -6,6 +6,7 @@ drone over UDP.
 """
 
 import json
+import math
 
 import aero_bridge
 from pyodide.ffi import run_sync
@@ -17,6 +18,18 @@ class TelloError(Exception):
     """Raised when a simulated Tello command cannot be completed."""
 
 
+class TelloAbortedError(BaseException):
+    """Raised when the run is stopped by the user while a command executes.
+
+    Inherits from ``BaseException`` so student code that catches
+    ``Exception`` cannot swallow a Stop and keep sending commands to a
+    drone that is no longer supervised. It stays a plain Python exception
+    (not ``KeyboardInterrupt``) because raising ``KeyboardInterrupt``
+    inside a suspended JSPI call can surface as an unhandled worker error
+    in Pyodide.
+    """
+
+
 class Tello:
     def __init__(self, *args, **kwargs):
         # Arguments are accepted for source compatibility with djitellopy.
@@ -26,6 +39,20 @@ class Tello:
         self._speed = 50
 
     def _call(self, method, *args):
+        # Numbers are validated before json.dumps: NaN and inf would produce
+        # the invalid JSON literal 'NaN', which fails to parse in the worker
+        # and leaves the command pending forever. bool and None are rejected
+        # because Python treats them as numbers but the drone would not.
+        for value in args:
+            if isinstance(value, bool):
+                raise TelloError(f"{method}: True/False is not a valid number.")
+            if value is None:
+                raise TelloError(f"{method}: None is not a valid number.")
+            if isinstance(value, (int, float)) and not math.isfinite(value):
+                raise TelloError(
+                    f"{method}: {value} is not a finite number (NaN and infinity are not accepted)."
+                )
+
         payload = json.dumps(list(args))
         raw = run_sync(aero_bridge.call(method, payload))
         result = json.loads(raw)
@@ -33,9 +60,8 @@ class Tello:
         if not result.get("ok"):
             error = result.get("error") or {}
             message = error.get("message") or "Tello command failed."
-            # Do not raise KeyboardInterrupt inside a suspended JSPI call:
-            # Pyodide can surface that as an unhandled worker error. The worker
-            # still marks the run as stopped from its own stop flag.
+            if error.get("type") == "aborted":
+                raise TelloAbortedError(message)
             raise TelloError(message)
 
         return result.get("value")
@@ -184,6 +210,17 @@ class Tello:
 
     def get_mission_pad_distance_z(self):
         return self._call("get_mission_pad_distance_z")
+
+    # Mission pad helpers exist for source compatibility with djitellopy.
+    # Detection is always enabled in the simulator, so these are no-ops.
+    def enable_mission_pads(self):
+        return "ok"
+
+    def disable_mission_pads(self):
+        return "ok"
+
+    def set_mission_pad_detection_direction(self, direction):
+        return "ok"
 
     # Video is intentionally out of scope for the simulator.
     def streamon(self):

@@ -712,6 +712,7 @@ Se o Python não carregar:
 - `input()` ainda não está disponível.
 - O Python exige um browser moderno com JSPI.
 - O simulador é local; não substitui a formação de segurança para voar um Tello real.
+- `move_down()` desce no máximo até 20 cm acima do chão: o toque final no solo é sempre feito com `land()`, que também é o que conta para a aterragem nas missões.
 
 ## 21. Ligação ao drone real (AERO-LAB)
 

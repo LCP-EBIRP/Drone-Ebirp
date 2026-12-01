@@ -7,6 +7,7 @@ release/
 .DS_Store
 AGENTS.md
 .opencode/
+__pycache__/
 
 # Local notes, not published
 README.local.md

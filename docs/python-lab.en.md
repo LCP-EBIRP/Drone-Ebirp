@@ -712,6 +712,7 @@ If Python does not load:
 - `input()` is not yet available.
 - Python requires a modern browser with JSPI.
 - The simulator is local; it does not replace the safety training needed to fly a real Tello.
+- `move_down()` descends at most to 20 cm above the floor: the final touch-down is always done with `land()`, which is also what counts as the landing in the missions.
 
 ## 21. Real drone link (AERO-LAB)
 
