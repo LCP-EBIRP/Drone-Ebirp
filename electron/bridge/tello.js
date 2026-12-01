@@ -26,9 +26,10 @@ const COMMAND_PORT = 8889;
 const STATE_PORT = 8890;
 const RESPONSE_TIMEOUT_MS = 5000;
 // Movement commands reply only after finishing, so the timeout must fit the
-// motion. A shorter floor surfaces a lost packet quickly; telemetry then
-// decides whether the command actually ran.
-const FLIGHT_TIMEOUT_MS = 12000;
+// motion. The floor is kept short so a lost reply is detected quickly; the
+// margin scales with the motion, and telemetry decides whether the command
+// actually ran before anything is retransmitted.
+const FLIGHT_TIMEOUT_MS = 8000;
 const FLIGHT_TIMEOUT_MARGIN_MS = 5000;
 const RETRIES = 2;
 const MOVE_MARGIN_S = 1.0;
