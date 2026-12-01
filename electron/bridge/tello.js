@@ -54,9 +54,11 @@ const AIRBORNE_TOF_CM = 30;
 // has settled into a hover, a few seconds after leaving the ground.
 const HOVER_STABLE_TOF_CM = 10;
 const HOVER_STABLE_MS = 1500;
-// A rejected stick command ('error not joystick') was not executed, so one
-// delayed retry is safe.
+// A rejected stick command ('error not joystick') was not executed, so one or
+// more delayed retries are safe; the drone may take a few seconds to finish
+// its take-off manoeuvre.
 const STICK_RETRY_DELAY_MS = 2000;
+const STICK_RETRY_ATTEMPTS = 3;
 // The SDK ignores commands sent less than 0.1 s apart; 0.2 s leaves room for
 // Wi-Fi jitter and for the previous command to settle.
 const COMMAND_GAP_MS = 200;
@@ -67,9 +69,9 @@ const RESYNC_TIMEOUT_MS = 2000;
 const BIND_RETRIES = 2;
 const BIND_RETRY_DELAY_MS = 500;
 // Take-off is confirmed by telemetry, not by the ack: the drone can answer
-// 'ok' late (or lose the reply) and still climb. The ack is only used to
-// detect an explicit refusal quickly.
-const TAKEOFF_ACK_TIMEOUT_MS = 5000;
+// 'ok' late (or lose the reply) and still climb. The ack also signals that the
+// manoeuvre finished, so it is awaited up to its real latency.
+const TAKEOFF_ACK_TIMEOUT_MS = 8000;
 const TAKEOFF_CONFIRM_TIMEOUT_MS = 15000;
 const TAKEOFF_RETRY_DELAY_MS = 1500;
 // State packets arrive ~5x per second; older telemetry means the drone
@@ -91,6 +93,11 @@ const OPEN_SESSION_STATE_WAIT_MS = 2500;
 // itself (it auto-lands near 10%).
 const BATTERY_WARN_PERCENT = 20;
 const BATTERY_LAND_PERCENT = 15;
+// The Tello protects itself from overheating (repeated take-offs/landings)
+// by auto-landing. Land on our own terms a little earlier. Thresholds are
+// conservative and easy to tune on real hardware.
+const TEMPERATURE_WARN_C = 75;
+const TEMPERATURE_LAND_C = 82;
 
 const MOVE_COMMANDS = {
     move_forward: 'forward',
@@ -147,6 +154,12 @@ const isPrintableReply = (reply) => /^[\x20-\x7e]+$/.test(reply);
 const isNotJoystick = (result) => !result.ok
     && result.code === 'drone_error'
     && /not\s*joystick/i.test(result.reply || '');
+// 'error auto land' means the drone decided to land on its own (low battery
+// or thermal protection). It is terminal: commands are rejected while it
+// descends.
+const isAutoLand = (result) => !result.ok
+    && result.code === 'drone_error'
+    && /auto\s*land/i.test(result.reply || '');
 
 function hasDroneSubnet() {
     return Object.values(os.networkInterfaces())
@@ -204,12 +217,15 @@ export class TelloBackend {
         this.posM = { x: 0, z: 0 };
         this.lastStateAt = 0;
         // Link recovery: link events for the renderer and the re-handshake
-        // guard. Battery guards for real flights.
+        // guard. Battery and thermal guards for real flights.
         this.eventListeners = [];
         this.reviving = false;
         this.batteryPercent = null;
         this.lowBatteryWarned = false;
         this.batteryLocked = false;
+        this.temperatureC = null;
+        this.highTempWarned = false;
+        this.selfLanding = false;
     }
 
     onState(listener) {
@@ -241,7 +257,7 @@ export class TelloBackend {
             this.posM.z += (forward * cos - right * sin) * dt;
         }
         this.state = { ...state, mx: this.posM.x, mz: this.posM.z };
-        this.checkBattery(this.state);
+        this.checkHealth(this.state);
         for (const listener of this.stateListeners) listener(this.state);
     }
 
@@ -295,6 +311,8 @@ export class TelloBackend {
         this.connected = true;
         this.batteryLocked = false;
         this.lowBatteryWarned = false;
+        this.highTempWarned = false;
+        this.selfLanding = false;
         return droneOk('ok', this.flightActive);
     }
 
@@ -488,15 +506,11 @@ export class TelloBackend {
         };
     }
 
-    // Fraction (0..1) of the expected motion visible in the latest telemetry.
+    // Fraction (0..1) of the expected linear motion visible in the telemetry.
     motionFraction({ kind, amount }, baseline) {
         const state = this.state;
         const magnitude = Math.abs(amount);
         if (!state || !magnitude) return null;
-        if (kind === 'yaw') {
-            if (typeof baseline.yaw !== 'number' || typeof state.yaw !== 'number') return null;
-            return (headingDelta(baseline.yaw, state.yaw) * Math.sign(amount)) / magnitude;
-        }
         if (kind === 'altitude') {
             if (typeof baseline.tof !== 'number' || typeof state.tof !== 'number') return null;
             return ((state.tof - baseline.tof) * Math.sign(amount)) / magnitude;
@@ -512,12 +526,55 @@ export class TelloBackend {
 
     async motionConfirmed(expectation, baseline) {
         const deadline = Date.now() + MOTION_VERIFY_MS;
+        if (expectation.kind === 'yaw') {
+            // Compare the final heading with the requested one. A signed delta
+            // normalises 270° to -90°, which would reject a correct turn and
+            // make the retry rotate the drone twice. The tolerance keeps a
+            // floor for small angles (yaw telemetry is integer and drifts).
+            const tolerance = Math.min(30, Math.max(6, Math.abs(expectation.amount) * MOTION_VERIFY_FRACTION));
+            while (Date.now() < deadline) {
+                const state = this.state;
+                if (typeof baseline.yaw === 'number' && typeof state?.yaw === 'number') {
+                    const expected = baseline.yaw + expectation.amount;
+                    if (Math.abs(headingDelta(state.yaw, expected)) <= tolerance) return true;
+                }
+                await sleep(0.2);
+            }
+            return false;
+        }
         while (Date.now() < deadline) {
             const fraction = this.motionFraction(expectation, baseline);
             if (fraction !== null && fraction >= MOTION_VERIFY_FRACTION) return true;
             await sleep(0.2);
         }
         return false;
+    }
+
+    // The drone may take a few seconds to finish settling after take-off; a
+    // rejected stick command was not executed, so retrying with backoff is safe.
+    async retryWhileNotReady(text, timeout) {
+        let result = null;
+        for (let attempt = 1; attempt <= STICK_RETRY_ATTEMPTS; attempt += 1) {
+            this.emitEvent('command:retrying');
+            await sleep((STICK_RETRY_DELAY_MS * attempt) / 1000);
+            result = await this.transmit(text, { retries: 0, timeout });
+            if (!isNotJoystick(result)) return result;
+        }
+        return result;
+    }
+
+    // 'error auto land' means the drone is descending on its own (low battery
+    // or thermal protection). Terminal: block flight commands and tell the UI
+    // why, with the health data that explains it.
+    noteAutoLand(result) {
+        if (!isAutoLand(result) || this.selfLanding) return false;
+        this.selfLanding = true;
+        this.flightActive = false;
+        this.emitEvent('drone:auto-land', {
+            battery: this.batteryPercent,
+            temperature: this.temperatureC,
+        });
+        return true;
     }
 
     // Flight commands reply only after finishing, so a lost reply is not proof
@@ -528,11 +585,12 @@ export class TelloBackend {
         let result = await this.transmit(text, { retries: 0, timeout });
         if (result.ok) return result;
 
+        if (this.noteAutoLand(result)) return result;
+
         if (isNotJoystick(result)) {
-            // The flight controller was not ready: nothing executed.
-            this.emitEvent('command:retrying');
-            await sleep(STICK_RETRY_DELAY_MS / 1000);
-            return this.transmit(text, { retries: 0, timeout });
+            result = await this.retryWhileNotReady(text, timeout);
+            if (result.ok || isNotJoystick(result)) return result;
+            if (this.noteAutoLand(result)) return result;
         }
 
         if (result.code !== 'timeout') return result;
@@ -549,6 +607,7 @@ export class TelloBackend {
         await sleep(STICK_RETRY_DELAY_MS / 1000);
         result = await this.transmit(text, { retries: 0, timeout });
         if (result.ok) return result;
+        if (this.noteAutoLand(result)) return result;
         if (result.code === 'timeout' && await this.motionConfirmed(expectation, baseline)) {
             this.emitEvent('command:verified');
             return { ok: true, reply: 'verified' };
@@ -598,6 +657,12 @@ export class TelloBackend {
 
         const isFlightCommand = method === 'takeoff' || method === 'send_rc_control'
             || method in MOVE_COMMANDS || method in ROTATE_COMMANDS;
+        if (this.selfLanding && isFlightCommand) {
+            return droneFail('auto_landing', this.flightActive, {
+                battery: this.batteryPercent,
+                temperature: this.temperatureC,
+            });
+        }
         if (this.batteryLocked && isFlightCommand) {
             return droneFail('low_battery_flight', this.flightActive, {
                 battery: this.batteryPercent,
@@ -711,21 +776,33 @@ export class TelloBackend {
         }
 
         this.emitEvent('takeoff:requested');
+        this.emitEvent('takeoff:waiting');
 
-        // The ack is only an early refusal signal; telemetry is the truth.
-        let ack = await this.transmit('takeoff', {
+        // The drone replies to takeoff once its manoeuvre finishes; that ack is
+        // also the best signal that stick commands will be accepted. Watch the
+        // altitude at the same time so a lost ack does not add a serial wait.
+        let ack = null;
+        const ackPromise = this.transmit('takeoff', {
             retries: 0,
             timeout: TAKEOFF_ACK_TIMEOUT_MS,
+        }).then((result) => {
+            ack = result;
+            return result;
         });
-        const refused = () => !ack.ok && ack.code === 'drone_error';
+        const airbornePromise = this.waitUntilAirborne();
 
+        const ackResult = await ackPromise;
+        if (this.noteAutoLand(ackResult)) {
+            return droneFail('auto_landing', this.flightActive);
+        }
+
+        const refused = () => !ackResult.ok && ackResult.code === 'drone_error';
         if (refused()) {
             this.emitEvent('takeoff:refused');
             return droneFail('takeoff_refused', this.flightActive);
         }
 
-        this.emitEvent('takeoff:waiting');
-        if (await this.waitUntilAirborne()) {
+        if (await airbornePromise) {
             this.flightActive = true;
             this.emitEvent('takeoff:confirmed');
             return droneOk('ok', true);
@@ -734,7 +811,7 @@ export class TelloBackend {
         // Still grounded with no ack: retransmit once. Repeating take-off is
         // harmless only while telemetry confirms the drone never left the
         // ground, which is checked before sending.
-        if (!ack.ok) {
+        if (!ackResult.ok) {
             await sleep(TAKEOFF_RETRY_DELAY_MS / 1000);
             if (this.telemetryFresh() && !this.looksAirborne()) {
                 this.emitEvent('takeoff:retrying');
@@ -742,7 +819,10 @@ export class TelloBackend {
                     retries: 0,
                     timeout: TAKEOFF_ACK_TIMEOUT_MS,
                 });
-                if (refused()) {
+                if (this.noteAutoLand(ack)) {
+                    return droneFail('auto_landing', this.flightActive);
+                }
+                if (!ack.ok && ack.code === 'drone_error') {
                     this.emitEvent('takeoff:refused');
                     return droneFail('takeoff_refused', this.flightActive);
                 }
@@ -772,26 +852,47 @@ export class TelloBackend {
         return this.lastStateAt > 0 && Date.now() - this.lastStateAt < maxAgeMs;
     }
 
-    // Real-flight battery guards: the Tello protects itself near 10%, which
-    // looks like a silent command loss, so warn first and land with margin.
-    checkBattery(state) {
+    // Real-flight health guards. The Tello protects itself near 10% battery
+    // and when it overheats (repeated take-offs/landings); warn first and act
+    // with margin so the student sees it coming.
+    checkHealth(state) {
         const battery = Number(state?.bat);
-        if (!Number.isFinite(battery)) return;
-        this.batteryPercent = battery;
+        if (Number.isFinite(battery)) {
+            this.batteryPercent = battery;
 
-        if (battery <= BATTERY_WARN_PERCENT && !this.lowBatteryWarned) {
-            this.lowBatteryWarned = true;
-            this.emitEvent('battery:low', { battery });
-        } else if (battery > BATTERY_WARN_PERCENT + 2) {
-            this.lowBatteryWarned = false;
+            if (battery <= BATTERY_WARN_PERCENT && !this.lowBatteryWarned) {
+                this.lowBatteryWarned = true;
+                this.emitEvent('battery:low', { battery });
+            } else if (battery > BATTERY_WARN_PERCENT + 2) {
+                this.lowBatteryWarned = false;
+            }
+
+            if (battery <= BATTERY_LAND_PERCENT && !this.batteryLocked) {
+                this.batteryLocked = true;
+                this.emitEvent('battery:critical', { battery });
+                if (this.flightActive) {
+                    // Serialized behind any running command: it never overlaps.
+                    this.enqueue(() => this.land()).catch(() => {});
+                }
+            }
         }
 
-        if (battery <= BATTERY_LAND_PERCENT && !this.batteryLocked) {
-            this.batteryLocked = true;
-            this.emitEvent('battery:critical', { battery });
-            if (this.flightActive) {
-                // Serialized behind any running command: it never overlaps it.
-                this.enqueue(() => this.land()).catch(() => {});
+        const temperature = Number(state?.temph);
+        if (Number.isFinite(temperature)) {
+            this.temperatureC = temperature;
+            if (temperature >= TEMPERATURE_WARN_C && !this.highTempWarned) {
+                this.highTempWarned = true;
+                this.emitEvent('thermal:high', { temperature });
+            } else if (temperature < TEMPERATURE_WARN_C - 3) {
+                this.highTempWarned = false;
+            }
+
+            if (temperature >= TEMPERATURE_LAND_C && !this.selfLanding) {
+                this.selfLanding = true;
+                this.emitEvent('thermal:critical', { temperature });
+                if (this.flightActive) {
+                    this.enqueue(() => this.land()).catch(() => {});
+                }
             }
         }
     }
@@ -834,6 +935,12 @@ export class TelloBackend {
         if (result.ok) {
             this.flightActive = false;
             await sleep(LAND_DURATION_S);
+            return droneOk('ok', false);
+        }
+
+        // The drone is already auto-landing: that is the outcome we wanted.
+        if (isAutoLand(result)) {
+            this.noteAutoLand(result);
             return droneOk('ok', false);
         }
 

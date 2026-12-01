@@ -22,6 +22,7 @@ const ERROR_TOAST_KEYS = {
     takeoff_refused: 'python.drone.error.takeoffRefused',
     takeoff_failed: 'python.drone.error.takeoffFailed',
     low_battery_flight: 'python.drone.error.lowBatteryFlight',
+    auto_landing: 'python.drone.error.autoLanding',
     airborne: 'python.drone.error.airborne',
     altitude_limit: 'python.drone.error.altitudeLimit',
 };
@@ -30,6 +31,7 @@ const ERROR_TOAST_KEYS = {
 // generic "the drone rejected the command".
 const REPLY_HINT_KEYS = [
     [/not\s*joystick/i, 'python.drone.error.notJoystick'],
+    [/auto\s*land/i, 'python.drone.error.autoLanding'],
     [/motor\s*stop/i, 'python.drone.error.motorStop'],
 ];
 
@@ -167,11 +169,13 @@ export async function runRealDroneCommand(method, args = []) {
             max: result?.maxAltitude,
         };
         if (WARNING_TOAST_KEYS[code]) showToast(WARNING_TOAST_KEYS[code], 'warning', params);
-        // The raw drone reply ('error not joystick', …) makes the refusal
-        // diagnosable from the Python console, and known replies get a
-        // specific hint instead of the generic rejection message.
+        // The command and the raw drone reply make the refusal diagnosable
+        // from the Python console, and known replies get a specific hint.
         const rawReply = result?.reply ? String(result.reply) : '';
-        const replyDetail = rawReply ? ` (${rawReply})` : '';
+        const commandLabel = `${method}${args.length ? `(${args.join(', ')})` : ''}`;
+        const replyDetail = rawReply
+            ? ` (${commandLabel} → ${rawReply})`
+            : ` (${commandLabel})`;
         const hintKey = REPLY_HINT_KEYS.find(([pattern]) => pattern.test(rawReply))?.[1];
         const hint = hintKey ? ` ${t(hintKey)}` : '';
         throw { code, message: `${translateError(code, params)}${replyDetail}${hint}` };
@@ -340,6 +344,23 @@ function handleLinkEvent(event) {
         case 'battery:critical':
             appendConsole(t('python.drone.console.batteryCritical', { battery: event.battery }), { error: true });
             showToast('python.drone.toast.batteryCritical', 'warning', { battery: event.battery });
+            break;
+        case 'drone:auto-land':
+            commandPhase = null;
+            linkBusy = false;
+            appendConsole(t('python.drone.console.autoLand', {
+                battery: event.battery ?? '?',
+                temperature: event.temperature ?? '?',
+            }), { error: true });
+            showToast('python.drone.toast.autoLand', 'warning');
+            break;
+        case 'thermal:high':
+            appendConsole(t('python.drone.console.thermalHigh', { temperature: event.temperature }), { error: true });
+            showToast('python.drone.toast.thermalHigh', 'warning');
+            break;
+        case 'thermal:critical':
+            appendConsole(t('python.drone.console.thermalCritical', { temperature: event.temperature }), { error: true });
+            showToast('python.drone.toast.thermalCritical', 'warning');
             break;
         case 'recovering':
             commandPhase = null;
@@ -518,7 +539,13 @@ function updateDroneLinkUI(phase, { attempt = 0 } = {}) {
     let text = t(selectedType === 'mock' ? 'python.drone.status.mock' : 'python.drone.status.connected');
     if (lastState && lastState.bat !== undefined) {
         const heightCm = Math.round(lastState.tof ?? 0);
-        text += ` · ${t('python.drone.telemetry', { battery: lastState.bat, height: heightCm })}`;
+        text += lastState.temph !== undefined
+            ? ` · ${t('python.drone.telemetryWithTemp', {
+                battery: lastState.bat,
+                height: heightCm,
+                temperature: Math.round(lastState.temph),
+            })}`
+            : ` · ${t('python.drone.telemetry', { battery: lastState.bat, height: heightCm })}`;
     }
     statusElement.textContent = text;
 }

@@ -53,6 +53,9 @@ const state = {
     targetHeightCm: 0,
     yawDeg: 0,
     battery: 85,
+    templ: 42,
+    temph: 45,
+    autoLand: false,
     client: null,
 };
 
@@ -98,6 +101,14 @@ function handleToggle(text) {
         state.battery = Math.max(0, Math.min(100, Math.round(Number(text.split(' ')[1]) || 0)));
         return true;
     }
+    if (text.startsWith('test_temperature ')) {
+        const value = Math.round(Number(text.split(' ')[1]) || 0);
+        state.temph = value;
+        state.templ = Math.max(0, value - 3);
+        return true;
+    }
+    if (text === 'test_auto_land') { state.autoLand = true; return true; }
+    if (text === 'test_auto_ok') { state.autoLand = false; return true; }
     if (text.startsWith('test_lift_delay ')) {
         state.liftDelayMs = Math.max(0, Number(text.split(' ')[1]) || 0);
         return true;
@@ -115,6 +126,11 @@ function handleCommand(text, rinfo) {
     if (!state.answering) return;
 
     setTimeout(() => {
+        if (state.autoLand && !text.endsWith('?')) {
+            // The drone decided to land on its own and rejects commands.
+            reply('error auto land', rinfo);
+            return;
+        }
         if (text === 'takeoff') {
             if (state.failTakeoff) {
                 reply('error', rinfo);
@@ -199,7 +215,7 @@ stateSocket.bind(STATE_PORT, HOST, () => {
         const packet = [
             'pitch:0', 'roll:0', `yaw:${Math.round(state.yawDeg)}`,
             'vgx:0', 'vgy:0', 'vgz:0',
-            'templ:42', 'temph:45',
+            `templ:${state.templ}`, `temph:${state.temph}`,
             `tof:${Math.round(state.heightCm)}`,
             `h:${Math.round(state.heightCm)}`,
             `baro:${(12 + state.heightCm / 100).toFixed(2)}`,

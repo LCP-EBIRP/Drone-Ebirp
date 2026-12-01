@@ -740,6 +740,7 @@ In the desktop application, the **Real drone** button on the Python Lab toolbar 
 - `takeoff()` only finishes when telemetry confirms the drone climbed and settled into a hover — it can take about 7 s, and the app shows the state in the status line and console ("taking off…", "waiting for the drone to climb…", "take-off confirmed"). Only after that is it safe to send rotations and moves. Once airborne, it hovers about **60 cm** above the ground (the simulation uses 100 cm). `get_height()` returns the height in centimetres.
 - If a flight command's reply is lost, the lab confirms the motion from telemetry before repeating it: an executed rotation is never repeated, and a command the drone did not execute is resent once. The student sees "the drone was not ready — retrying the command…" or "the reply was lost, but the drone executed the command".
 - The battery is watched in flight: a warning at 20 % and automatic landing at 15 %, before the Tello protects itself near 10 %.
+- The Tello also heats up with repeated take-offs and landings and may land on its own (`error auto land`). The app shows the temperature in the status line, warns from ~75 °C and lands at ~82 °C; between consecutive flights, let the drone cool down. If the drone lands on its own, the console reports the battery and temperature at that moment.
 
 ### Outside the lab: tips for the real djitellopy library
 
