@@ -17,10 +17,13 @@ import {
 import { revealAllMissionHints, revealNextMissionHint } from '../python/mission.js';
 import { PYTHON_PRESETS } from '../python/presets.js';
 
-const STORAGE_PREFIX = 'aero-sim.python.code.';
+const STORAGE_PREFIX = 'drone-ebirp.python.code.';
+const LEGACY_STORAGE_PREFIX = 'aero-sim.python.code.';
 const SAVE_DELAY_MS = 450;
-const EXPANDED_KEY = 'aero-sim.lab.expanded';
-const CONSOLE_COLLAPSED_KEY = 'aero-sim.lab.consoleCollapsed';
+const EXPANDED_KEY = 'drone-ebirp.lab.expanded';
+const LEGACY_EXPANDED_KEY = 'aero-sim.lab.expanded';
+const CONSOLE_COLLAPSED_KEY = 'drone-ebirp.lab.consoleCollapsed';
+const LEGACY_CONSOLE_COLLAPSED_KEY = 'aero-sim.lab.consoleCollapsed';
 
 let view = null;
 let mountPromise = null;
@@ -54,12 +57,24 @@ function storageKey(levelId) {
     return `${STORAGE_PREFIX}${levelId}`;
 }
 
-function readSavedCode(levelId) {
+function readWithMigration(key, legacyKey) {
     try {
-        return localStorage.getItem(storageKey(levelId));
+        const value = localStorage.getItem(key);
+        if (value !== null || !legacyKey) return value;
+        const legacy = localStorage.getItem(legacyKey);
+        if (legacy !== null) {
+            localStorage.setItem(key, legacy);
+            localStorage.removeItem(legacyKey);
+            return legacy;
+        }
+        return null;
     } catch {
         return null;
     }
+}
+
+function readSavedCode(levelId) {
+    return readWithMigration(storageKey(levelId), `${LEGACY_STORAGE_PREFIX}${levelId}`);
 }
 
 function writeSavedCode(levelId, code) {
@@ -607,13 +622,9 @@ function openProgress() {
     document.getElementById('btn-close-python-progress')?.focus();
 }
 
-function readPreference(key, fallback = false) {
-    try {
-        const value = localStorage.getItem(key);
-        return value === null ? fallback : value === '1';
-    } catch {
-        return fallback;
-    }
+function readPreference(key, fallback = false, legacyKey = null) {
+    const value = readWithMigration(key, legacyKey);
+    return value === null ? fallback : value === '1';
 }
 
 function writePreference(key, value) {
@@ -940,8 +951,8 @@ export function initPythonLab(nextHandlers = {}) {
     }
     labInitialized = true;
 
-    labExpanded = readPreference(EXPANDED_KEY, false);
-    consoleCollapsed = readPreference(CONSOLE_COLLAPSED_KEY, false);
+    labExpanded = readPreference(EXPANDED_KEY, false, LEGACY_EXPANDED_KEY);
+    consoleCollapsed = readPreference(CONSOLE_COLLAPSED_KEY, false, LEGACY_CONSOLE_COLLAPSED_KEY);
     applyLabExpanded(labExpanded, { persist: false });
     applyConsoleCollapsed(consoleCollapsed, { persist: false });
     renderSaveState();
@@ -991,7 +1002,7 @@ export function initPythonLab(nextHandlers = {}) {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = 'aero-sim.py';
+        link.download = 'drone-ebirp.py';
         document.body.appendChild(link);
         link.click();
         link.remove();

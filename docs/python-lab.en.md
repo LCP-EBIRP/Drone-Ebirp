@@ -2,7 +2,7 @@
 
 # Teacher's Guide — Python Lab
 
-This guide accompanies **AERO-SIM 1.11.0** and the **Python Code** mode. The goal is to use the simulator to teach programming with Python, drones and concrete objectives, without needing real hardware.
+This guide accompanies **DRONE-EBIRP 1.11.0** and the **Python Code** mode. The goal is to use the simulator to teach programming with Python, drones and concrete objectives, without needing real hardware.
 
 ## 1. What students learn
 
@@ -61,7 +61,7 @@ npm run build
 The contents of `dist/` can be served by a static server. The reference online version is at:
 
 ```text
-https://franc-pedro.github.io/Aero-Sim/
+https://LCP-EBIRP.github.io/Drone-Ebirp/
 ```
 
 Deployment is automatic on GitHub Pages for every push to the main branch. Pyodide and CodeMirror are served locally; no CDNs are needed. The first load is larger (Pyodide + CodeMirror); subsequent visits reuse the browser cache.

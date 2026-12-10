@@ -1,14 +1,14 @@
 [🇬🇧 English](README.en.md) | [🇵🇹 Português](README.md)
 
-# AERO-SIM
+# DRONE-EBIRP
 
 A quadcopter flight simulator for manual training and for learning Python programming.
 
-> **⚠️ Demo version (maintenance mode)** — the AERO-SIM web app receives bug fixes only. Active development has moved to **AERO-LAB**, the offline desktop app (Linux, Windows and macOS), available in this repository's [**Releases**](https://github.com/franc-pedro/Aero-Sim/releases).
+> **⚠️ Demo version (maintenance mode)** — the DRONE-EBIRP web app receives bug fixes only. Active development has moved to **DRONE-LAB**, the offline desktop app (Linux, Windows and macOS), available in this repository's [**Releases**](https://github.com/LCP-EBIRP/Drone-Ebirp/releases).
 
 **Current version: 1.11.0**
 
-🔗 **Online app:** https://franc-pedro.github.io/Aero-Sim/
+🔗 **Online app:** https://LCP-EBIRP.github.io/Drone-Ebirp/
 
 ## What it includes
 
@@ -60,6 +60,6 @@ During its construction, AI tools were used to assist with code generation, test
 
 ## License
 
-AERO-SIM code is released under the **MIT license** [`LICENSE`](LICENSE).
+DRONE-EBIRP code is released under the **MIT license** [`LICENSE`](LICENSE).
 
 Third-party libraries keep their respective licenses; see [`THIRD_PARTY_NOTICES.en.md`](THIRD_PARTY_NOTICES.en.md).
