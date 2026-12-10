@@ -1,17 +1,17 @@
 [🇬🇧 English](README.en.md) | [🇵🇹 Português](README.md)
 
-# AERO-LAB
+# DRONE-LAB
 
-O laboratório de drones do AERO-SIM: a mesma aplicação, agora como **app desktop offline** — para treino manual e para aprender programação com Python, incluindo o envio de código a um **drone real**.
+O laboratório de drones do Drone-Ebirp: a mesma aplicação, agora como **app desktop offline** — para treino manual e para aprender programação com Python, incluindo o envio de código a um **drone real**.
 
 **Versão atual: 0.2.1**
 
-⬇️ **Descarregar (Linux, Windows e macOS):** [Releases](https://github.com/franc-pedro/Aero-Sim/releases)
+⬇️ **Descarregar (Linux, Windows e macOS):** [Releases](https://github.com/LCP-EBIRP/Aero-Sim/releases)
 🔗 **Versão web de demonstração (AERO-SIM):** https://franc-pedro.github.io/Aero-Sim/
 
 ## O que inclui
 
-- Tudo o que o AERO-SIM web oferece: modo Manual com teclado, gamepad e controlos de toque; arena de testes métrica; três câmaras (perseguição, orbital e FPV); HUD de telemetria estilo FPV; temas **Claro** e **Escuro**.
+- Tudo o que o Drone-Ebirp web oferece: modo Manual com teclado, gamepad e controlos de toque; arena de testes métrica; três câmaras (perseguição, orbital e FPV); HUD de telemetria estilo FPV; temas **Claro** e **Escuro**.
 - **App desktop offline**: executáveis para **Linux (AppImage)**, **Windows (EXE)** e **macOS (DMG)** — sem backend, sem CDNs, sem ligação à internet.
 - **Envio de código ao drone real**: no Python Lab, o botão **Drone real** envia o código dos alunos a um **DJI Tello** por Wi-Fi, com confirmação antes de cada execução, aterragem automática no Stop e **espelho de telemetria em tempo real** (o drone 3D no ecrã segue a telemetria do drone físico).
 - **Drone de teste sem hardware**: com `AERO_LAB_MOCK_DRONE=1`, o modo de drone real funciona com um drone sintético — ideal para demonstrações e preparação de aulas.
@@ -25,7 +25,7 @@ O laboratório de drones do AERO-SIM: a mesma aplicação, agora como **app desk
 
 ## Instalação
 
-Descarregue o executável para o seu sistema nas [Releases](https://github.com/franc-pedro/Aero-Sim/releases):
+Descarregue o executável para o seu sistema nas [Releases](https://github.com/LCP-EBIRP/Aero-Sim/releases):
 
 | Sistema | Ficheiro |
 |---|---|
