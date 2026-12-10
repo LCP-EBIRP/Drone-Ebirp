@@ -1,5 +1,5 @@
 appId: pt.francpedro.aerolab
-productName: AERO-LAB
+productName: DRONE-LAB
 directories:
     output: release
     buildResources: build
@@ -11,7 +11,7 @@ linux:
     target: AppImage
     category: Education
     icon: build/icon-source.png
-    executableName: aero-lab
+    executableName: drone-lab
     syncDesktopName: true
 win:
     target: nsis

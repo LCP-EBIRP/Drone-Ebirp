@@ -2,7 +2,7 @@
 
 # Guia do Professor — Laboratório Python
 
-Este guia acompanha o **AERO-LAB 0.2.1** (web AERO-SIM 1.11.0) e o modo **Python Code**. O objetivo é usar o simulador para ensinar programação com Python, drones e objetivos concretos — na simulação ou num drone real.
+Este guia acompanha o **DRONE-LAB 0.2.2** (web DRONE-EBIRP 1.11.0) e o modo **Python Code**. O objetivo é usar o simulador para ensinar programação com Python, drones e objetivos concretos — na simulação ou num drone real.
 
 ## 1. O que os alunos aprendem
 
@@ -61,7 +61,7 @@ npm run build
 O conteúdo de `dist/` pode ser servido por um servidor estático. A versão online de referência está em:
 
 ```text
-https://franc-pedro.github.io/Aero-Sim/
+https://LCP-EBIRP.github.io/Drone-Ebirp/
 ```
 
 O deploy é automático no GitHub Pages a cada push para o branch principal. O Pyodide e o CodeMirror são servidos localmente; não são necessários CDNs. O primeiro carregamento é maior (Pyodide + CodeMirror); as utilizações seguintes reutilizam a cache do browser.
@@ -714,7 +714,7 @@ Se o Python não carregar:
 - O simulador é local; não substitui a formação de segurança para voar um Tello real.
 - `move_down()` desce no máximo até 20 cm acima do chão: o toque final no solo é sempre feito com `land()`, que também é o que conta para a aterragem nas missões.
 
-## 21. Ligação ao drone real (AERO-LAB)
+## 21. Ligação ao drone real (DRONE-LAB)
 
 Na aplicação desktop, o botão **Drone real** na barra do Python Lab liga o modo de envio de código a um drone DJI Tello físico. O código dos alunos não muda: a mesma API `djitellopy` funciona na simulação e no drone real.
 
@@ -752,7 +752,7 @@ Ao usar a biblioteca `djitellopy` num script próprio, fora da aplicação, há 
 
 ### Sem drone? Modo de teste
 
-A aplicação pode arrancar com um drone sintético para demonstrar o fluxo completo (ligação, confirmação, telemetria, stop) sem hardware: `AERO_LAB_MOCK_DRONE=1 npm run dev:desktop` (Linux/macOS) ou `$env:AERO_LAB_MOCK_DRONE='1'; npm run dev:desktop` (Windows PowerShell). Com a variável ativa, o botão **Drone real** oferece também a opção "Drone de teste", que responde com telemetria sintética.
+A aplicação pode arrancar com um drone sintético para demonstrar o fluxo completo (ligação, confirmação, telemetria, stop) sem hardware: `DRONE_LAB_MOCK_DRONE=1 npm run dev:desktop` (Linux/macOS) ou `$env:DRONE_LAB_MOCK_DRONE='1'; npm run dev:desktop` (Windows PowerShell). Com a variável ativa, o botão **Drone real** oferece também a opção "Drone de teste", que responde com telemetria sintética.
 
 ### Segurança
 

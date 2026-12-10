@@ -2,7 +2,7 @@
 
 # Teacher's Guide — Python Lab
 
-This guide accompanies **AERO-LAB 0.2.1** (web AERO-SIM 1.11.0) and the **Python Code** mode. The goal is to teach Python programming with drones and concrete objectives — in the simulator or on a real drone.
+This guide accompanies **DRONE-LAB 0.2.2** (web DRONE-EBIRP 1.11.0) and the **Python Code** mode. The goal is to teach Python programming with drones and concrete objectives — in the simulator or on a real drone.
 
 ## 1. What students learn
 
@@ -61,7 +61,7 @@ npm run build
 The contents of `dist/` can be served by a static server. The reference online version is at:
 
 ```text
-https://franc-pedro.github.io/Aero-Sim/
+https://LCP-EBIRP.github.io/Drone-Ebirp/
 ```
 
 Deployment is automatic on GitHub Pages for every push to the main branch. Pyodide and CodeMirror are served locally; no CDNs are needed. The first load is larger (Pyodide + CodeMirror); subsequent visits reuse the browser cache.
@@ -714,7 +714,7 @@ If Python does not load:
 - The simulator is local; it does not replace the safety training needed to fly a real Tello.
 - `move_down()` descends at most to 20 cm above the floor: the final touch-down is always done with `land()`, which is also what counts as the landing in the missions.
 
-## 21. Real drone link (AERO-LAB)
+## 21. Real drone link (DRONE-LAB)
 
 In the desktop application, the **Real drone** button on the Python Lab toolbar enables sending code to a physical DJI Tello. Student code does not change: the same `djitellopy` API works in the simulation and on the real drone.
 
@@ -752,7 +752,7 @@ When using the `djitellopy` library in your own scripts, outside the application
 
 ### No drone? Test mode
 
-The app can start with a synthetic drone to demonstrate the full flow (link, confirmation, telemetry, stop) without hardware: `AERO_LAB_MOCK_DRONE=1 npm run dev:desktop` (Linux/macOS) or `$env:AERO_LAB_MOCK_DRONE='1'; npm run dev:desktop` (Windows PowerShell). With that variable set, the **Real drone** button also offers a "Test drone" option, which answers with synthetic telemetry.
+The app can start with a synthetic drone to demonstrate the full flow (link, confirmation, telemetry, stop) without hardware: `DRONE_LAB_MOCK_DRONE=1 npm run dev:desktop` (Linux/macOS) or `$env:DRONE_LAB_MOCK_DRONE='1'; npm run dev:desktop` (Windows PowerShell). With that variable set, the **Real drone** button also offers a "Test drone" option, which answers with synthetic telemetry.
 
 ### Safety
 

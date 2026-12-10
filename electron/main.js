@@ -1,4 +1,4 @@
-// AERO-LAB desktop shell. The built app is served from dist/ over a custom
+// DRONE-LAB desktop shell. The built app is served from dist/ over a custom
 // app:// protocol because the Pyodide worker and fetch do not work from
 // file:// URLs and the desktop app must run fully offline.
 
@@ -161,7 +161,7 @@ app.whenReady().then(() => {
     ipcMain.handle('aero:desktop-info', () => ({
         version: app.getVersion(),
         // Synthetic drone for demos and development; hidden by default.
-        mockDrone: process.env.AERO_LAB_MOCK_DRONE === '1',
+        mockDrone: process.env.DRONE_LAB_MOCK_DRONE === '1',
     }));
     setupDroneIpc();
     setupMenu();

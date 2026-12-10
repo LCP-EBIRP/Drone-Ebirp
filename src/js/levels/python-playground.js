@@ -4,7 +4,7 @@ const RING_TUBE = 0.25;
 const spawn = { x: 0, y: 1, z: 0, yaw: 0 };
 const missionPad = { x: 0, z: 6, radius: 3, color: 0x10b981 };
 
-// Room-scale course (AERO-SIM flies real drones in 3 m rooms): the three
+// Room-scale course (DRONE-EBIRP flies real drones in 3 m rooms): the three
 // rings share one altitude one move_up(50) above the takeoff hover, and the
 // 150 cm legs keep the whole route inside a small classroom.
 const waypoints = [

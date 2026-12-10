@@ -1,4 +1,4 @@
-// Telemetry mirror (AERO-LAB desktop): while the real-drone link is active,
+// Telemetry mirror (DRONE-LAB desktop): while the real-drone link is active,
 // the rendered drone follows the real/mock drone telemetry. This is a
 // render-layer effect only — the physics state is never touched.
 //

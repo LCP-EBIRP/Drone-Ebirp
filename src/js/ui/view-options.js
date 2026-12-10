@@ -3,7 +3,8 @@ import { clearTrail, setTrailVisible } from '../scene/trail.js';
 // Header toggles for the visual flying aids (nose indicator, trajectory line).
 // Choices persist in localStorage so a returning student keeps their setup.
 
-const STORAGE_KEY = 'aero-sim.view.v1';
+const STORAGE_KEY = 'drone-ebirp.view.v1';
+const LEGACY_STORAGE_KEY = 'aero-sim.view.v1';
 
 export const viewOptions = { nose: true, trail: true };
 
@@ -20,8 +21,22 @@ function applyPressedState(button, pressed) {
     button.setAttribute('aria-pressed', String(pressed));
 }
 
+function migrateLegacyState() {
+    try {
+        if (localStorage.getItem(STORAGE_KEY) !== null) return;
+        const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (legacy !== null) {
+            localStorage.setItem(STORAGE_KEY, legacy);
+            localStorage.removeItem(LEGACY_STORAGE_KEY);
+        }
+    } catch {
+        // Migration is best effort; defaults apply if storage is unavailable.
+    }
+}
+
 export function initViewOptions({ noseIndicator }) {
     try {
+        migrateLegacyState();
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
         if (saved) {
             viewOptions.nose = saved.nose !== false;

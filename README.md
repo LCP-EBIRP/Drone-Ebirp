@@ -4,17 +4,17 @@
 
 O laboratório de drones do Drone-Ebirp: a mesma aplicação, agora como **app desktop offline** — para treino manual e para aprender programação com Python, incluindo o envio de código a um **drone real**.
 
-**Versão atual: 0.2.1**
+**Versão atual: 0.2.2**
 
-⬇️ **Descarregar (Linux, Windows e macOS):** [Releases](https://github.com/LCP-EBIRP/Aero-Sim/releases)
-🔗 **Versão web de demonstração (AERO-SIM):** https://franc-pedro.github.io/Aero-Sim/
+⬇️ **Descarregar (Linux, Windows e macOS):** [Releases](https://github.com/LCP-EBIRP/Drone-Ebirp/releases)
+🔗 **Versão web de demonstração (DRONE-EBIRP):** https://LCP-EBIRP.github.io/Drone-Ebirp/
 
 ## O que inclui
 
 - Tudo o que o Drone-Ebirp web oferece: modo Manual com teclado, gamepad e controlos de toque; arena de testes métrica; três câmaras (perseguição, orbital e FPV); HUD de telemetria estilo FPV; temas **Claro** e **Escuro**.
 - **App desktop offline**: executáveis para **Linux (AppImage)**, **Windows (EXE)** e **macOS (DMG)** — sem backend, sem CDNs, sem ligação à internet.
 - **Envio de código ao drone real**: no Python Lab, o botão **Drone real** envia o código dos alunos a um **DJI Tello** por Wi-Fi, com confirmação antes de cada execução, aterragem automática no Stop e **espelho de telemetria em tempo real** (o drone 3D no ecrã segue a telemetria do drone físico).
-- **Drone de teste sem hardware**: com `AERO_LAB_MOCK_DRONE=1`, o modo de drone real funciona com um drone sintético — ideal para demonstrações e preparação de aulas.
+- **Drone de teste sem hardware**: com `DRONE_LAB_MOCK_DRONE=1`, o modo de drone real funciona com um drone sintético — ideal para demonstrações e preparação de aulas.
 - **9 missões Python** com lições, quizzes, dicas progressivas e progresso local, executadas no Pyodide (Python 100 % local).
 - Interface em **English** e **Português (PT)**.
 
@@ -25,13 +25,13 @@ O laboratório de drones do Drone-Ebirp: a mesma aplicação, agora como **app d
 
 ## Instalação
 
-Descarregue o executável para o seu sistema nas [Releases](https://github.com/LCP-EBIRP/Aero-Sim/releases):
+Descarregue o executável para o seu sistema nas [Releases](https://github.com/LCP-EBIRP/Drone-Ebirp/releases):
 
 | Sistema | Ficheiro |
 |---|---|
-| Linux | `AERO-LAB-x.y.z.AppImage` |
-| Windows | `AERO-LAB Setup x.y.z.exe` |
-| macOS | `AERO-LAB-x.y.z.dmg` |
+| Linux | `DRONE-LAB-x.y.z.AppImage` |
+| Windows | `DRONE-LAB Setup x.y.z.exe` |
+| macOS | `DRONE-LAB-x.y.z.dmg` |
 
 O instalador não é assinado: no Windows, o SmartScreen pode pedir "Mais informações" → "Executar de qualquer forma"; no macOS, use o clique direito → "Abrir" no primeiro arranque.
 
@@ -49,7 +49,7 @@ npm run dist:linux    # AppImage
 npm run dist:win      # EXE (Windows)
 ```
 
-O build de produção é gerado em `dist/` e inclui o Pyodide localmente. Para testar o modo de drone real sem hardware, arranque com `AERO_LAB_MOCK_DRONE=1` (Linux/macOS) ou `$env:AERO_LAB_MOCK_DRONE='1'` (Windows PowerShell).
+O build de produção é gerado em `dist/` e inclui o Pyodide localmente. Para testar o modo de drone real sem hardware, arranque com `DRONE_LAB_MOCK_DRONE=1` (Linux/macOS) ou `$env:DRONE_LAB_MOCK_DRONE='1'` (Windows PowerShell).
 
 ## Documentação
 
@@ -64,6 +64,6 @@ Durante sua construção, ferramentas de Inteligência Artificial foram utilizad
 
 ## Licença
 
-O código do AERO-LAB é distribuído sob a **licença MIT** [`LICENSE`](LICENSE).
+O código do DRONE-LAB é distribuído sob a **licença MIT** [`LICENSE`](LICENSE).
 
 As bibliotecas de terceiros mantêm as respetivas licenças; [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

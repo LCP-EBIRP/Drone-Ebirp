@@ -1,4 +1,4 @@
-"""Simulator-backed subset of the djitellopy API for AERO-SIM.
+"""Simulator-backed subset of the djitellopy API for DRONE-EBIRP.
 
 Student code can keep using the familiar ``from djitellopy import Tello``
 import. Every command is sent to the browser simulation instead of a real
@@ -11,7 +11,7 @@ import math
 import aero_bridge
 from pyodide.ffi import run_sync
 
-AERO_SIM = True
+DRONE_EBIRP = True
 
 
 class TelloError(Exception):
@@ -224,15 +224,15 @@ class Tello:
 
     # Video is intentionally out of scope for the simulator.
     def streamon(self):
-        raise NotImplementedError("Video streaming is not available in AERO-SIM.")
+        raise NotImplementedError("Video streaming is not available in DRONE-EBIRP.")
 
     def streamoff(self):
-        raise NotImplementedError("Video streaming is not available in AERO-SIM.")
+        raise NotImplementedError("Video streaming is not available in DRONE-EBIRP.")
 
     def get_frame_read(self):
-        raise NotImplementedError("Video streaming is not available in AERO-SIM.")
+        raise NotImplementedError("Video streaming is not available in DRONE-EBIRP.")
 
 
 class TelloSwarm:
     def __init__(self, *args, **kwargs):
-        raise NotImplementedError("TelloSwarm is not available in AERO-SIM.")
+        raise NotImplementedError("TelloSwarm is not available in DRONE-EBIRP.")

@@ -1,7 +1,7 @@
 // Mock drone for development and classroom demos without hardware. Speaks
 // the DroneBackend contract, answers commands after the same estimated
 // durations as the real Tello backend, and emits synthetic telemetry.
-// Only reachable when the desktop app starts with AERO_LAB_MOCK_DRONE=1.
+// Only reachable when the desktop app starts with DRONE_LAB_MOCK_DRONE=1.
 
 import { droneOk, droneFail, sleep } from './result.js';
 

@@ -1,4 +1,4 @@
-name: Release AERO-LAB
+name: Release DRONE-LAB
 
 on:
     push:

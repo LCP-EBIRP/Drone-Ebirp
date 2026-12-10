@@ -12,7 +12,8 @@ const CATALOGS = {
 };
 
 const FALLBACK_LOCALE = 'en';
-const STORAGE_KEY = 'aero-sim.locale';
+const STORAGE_KEY = 'drone-ebirp.locale';
+const LEGACY_STORAGE_KEY = 'aero-sim.locale';
 const LOCALE_EVENT = 'i18n:locale-changed';
 
 let currentLocale = FALLBACK_LOCALE;
@@ -37,9 +38,23 @@ function normalizeLocale(value) {
     return null;
 }
 
+function migrateLegacyLocale() {
+    try {
+        if (localStorage.getItem(STORAGE_KEY) !== null) return;
+        const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (legacy !== null) {
+            localStorage.setItem(STORAGE_KEY, legacy);
+            localStorage.removeItem(LEGACY_STORAGE_KEY);
+        }
+    } catch {
+        // Migration is best effort; defaults apply if storage is unavailable.
+    }
+}
+
 function readSavedLocale() {
     try {
         if (typeof localStorage === 'undefined') return null;
+        migrateLegacyLocale();
         return localStorage.getItem(STORAGE_KEY);
     } catch {
         return null;

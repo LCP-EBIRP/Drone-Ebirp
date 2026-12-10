@@ -1,6 +1,6 @@
 export default {
     'app.subtitle': 'Flight Lab',
-    'app.documentTitle': 'AERO-LAB — Quadcopter Drone Simulator',
+    'app.documentTitle': 'DRONE-LAB — Quadcopter Drone Simulator',
 
     'language.label': 'Language',
 

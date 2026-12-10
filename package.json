@@ -1,12 +1,12 @@
 {
-    "name": "aero-lab",
-    "version": "0.2.1",
+    "name": "drone-lab",
+    "version": "0.2.2",
     "private": true,
     "type": "module",
-    "description": "AERO-LAB — offline desktop quadcopter drone lab",
+    "description": "DRONE-LAB — offline desktop quadcopter drone lab",
     "license": "MIT",
     "main": "electron/main.js",
-    "desktopName": "aero-lab.desktop",
+    "desktopName": "drone-lab.desktop",
     "engines": {
         "node": "^20.19.0 || >=22.12.0"
     },

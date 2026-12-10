@@ -1,4 +1,5 @@
-const STORAGE_KEY = 'aero-sim.python.progress.v1';
+const STORAGE_KEY = 'drone-ebirp.python.progress.v1';
+const LEGACY_STORAGE_KEY = 'aero-sim.python.progress.v1';
 const listeners = new Set();
 
 let memory = null;
@@ -30,10 +31,24 @@ function normalizeProgress(raw) {
     };
 }
 
+function migrateLegacyProgress() {
+    try {
+        if (localStorage.getItem(STORAGE_KEY) !== null) return;
+        const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (legacy !== null) {
+            localStorage.setItem(STORAGE_KEY, legacy);
+            localStorage.removeItem(LEGACY_STORAGE_KEY);
+        }
+    } catch {
+        // Migration is best effort; progress starts empty if storage is unavailable.
+    }
+}
+
 function readProgress() {
     if (memory) return memory;
 
     try {
+        migrateLegacyProgress();
         const stored = localStorage.getItem(STORAGE_KEY);
         memory = stored ? normalizeProgress(JSON.parse(stored)) : emptyProgress();
     } catch {
