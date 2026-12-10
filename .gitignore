@@ -6,6 +6,6 @@ public/pyodide/
 .DS_Store
 AGENTS.md
 .opencode/
-
+release/
 # Local notes, not published
 README.local.md
