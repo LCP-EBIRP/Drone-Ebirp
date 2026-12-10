@@ -1,0 +1,10 @@
+name: Release AERO-LAB
+
+on:
+  workflow_dispatch:
+
+jobs:
+  placeholder:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Select the aero-lab branch when running this workflow."
